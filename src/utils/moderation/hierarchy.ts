@@ -63,3 +63,26 @@ export async function checkHierarchy(
     botActs,
   });
 }
+
+/**
+ * Whether a moderator may revoke a warning someone else issued. Refuses when
+ * the issuer is still a member whose highest role is at or above the revoker's
+ * (unless the revoker owns the server), so a junior moderator can't quietly
+ * undo a senior's warning. Warnings issued by the bot (automod) or by
+ * yourself, and issuers who have left (issuerTop null), are allowed.
+ */
+export function revokeProblem(input: {
+  revokerId: string;
+  issuerId: string;
+  botId: string;
+  ownerId: string;
+  revokerTop: number;
+  issuerTop: number | null;
+}): string | null {
+  if (input.revokerId === input.ownerId) return null;
+  if (input.issuerId === input.revokerId || input.issuerId === input.botId) return null;
+  if (input.issuerTop === null) return null;
+  if (input.issuerTop >= input.revokerTop)
+    return "That warning was issued by someone whose highest role is equal to or above yours, so you can't revoke it.";
+  return null;
+}

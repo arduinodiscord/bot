@@ -8,6 +8,7 @@ import {
   respond,
 } from '../utils/moderation/actions';
 import { clip, shortId } from '../utils/moderation/embeds';
+import { checkHierarchy, revokeProblem } from '../utils/moderation/hierarchy';
 import { WARNING_ID_PATTERN, findWarnings, revokeWarning } from '../utils/moderation/store';
 
 /**
@@ -78,6 +79,25 @@ export class DelwarnCommand extends Command {
         return respond(interaction, "You can't revoke your own warnings.");
       if (warning.revokedAt)
         return respond(interaction, `Warning \`${shortId(warning.id)}\` was already revoked.`);
+
+      // Same rank rules as /warn: you can't clear a warning for someone at or
+      // above you, nor undo a warning issued by someone who outranks you.
+      if (!interaction.inCachedGuild())
+        return respond(interaction, 'This only works inside the server.');
+      const { guild, member: invoker } = interaction;
+      const target = await guild.members.fetch(targetId).catch(() => null);
+      const rankProblem = await checkHierarchy(guild, invoker, targetId, target, false);
+      if (rankProblem) return respond(interaction, rankProblem);
+      const issuer = await guild.members.fetch(warning.moderatorId).catch(() => null);
+      const issuerProblem = revokeProblem({
+        revokerId: invoker.id,
+        issuerId: warning.moderatorId,
+        botId: interaction.client.user.id,
+        ownerId: guild.ownerId,
+        revokerTop: invoker.roles.highest.position,
+        issuerTop: issuer ? issuer.roles.highest.position : null,
+      });
+      if (issuerProblem) return respond(interaction, issuerProblem);
 
       if (!(await revokeWarning(prisma, warning.id, interaction.user.id)))
         return respond(interaction, `Warning \`${shortId(warning.id)}\` was already revoked.`);

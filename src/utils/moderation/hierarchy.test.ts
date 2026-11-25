@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hierarchyProblem, type HierarchyInput } from './hierarchy';
+import { hierarchyProblem, revokeProblem, type HierarchyInput } from './hierarchy';
 
 const base: HierarchyInput = {
   invokerId: 'mod',
@@ -40,4 +40,19 @@ test('refuses a target at or above the bot only when the bot acts', () => {
 test('non-members (ban by ID) only get the identity checks', () => {
   assert.equal(hierarchyProblem({ ...base, targetTop: null }), null);
   assert.match(hierarchyProblem({ ...base, targetTop: null, targetId: 'mod' })!, /yourself/);
+});
+
+test('revokeProblem: a junior moderator cannot revoke a senior moderator\'s warning', () => {
+  const r = { revokerId: 'mod', issuerId: 'senior', botId: 'bot', ownerId: 'owner', revokerTop: 10, issuerTop: 15 };
+  assert.match(revokeProblem(r)!, /issued by someone/);
+  assert.match(revokeProblem({ ...r, issuerTop: 10 })!, /issued by someone/);
+  assert.equal(revokeProblem({ ...r, issuerTop: 5 }), null);
+});
+
+test('revokeProblem: owner, own, automod and departed issuers are allowed', () => {
+  const r = { revokerId: 'mod', issuerId: 'senior', botId: 'bot', ownerId: 'owner', revokerTop: 10, issuerTop: 15 };
+  assert.equal(revokeProblem({ ...r, revokerId: 'owner' }), null);
+  assert.equal(revokeProblem({ ...r, issuerId: 'mod' }), null);
+  assert.equal(revokeProblem({ ...r, issuerId: 'bot' }), null);
+  assert.equal(revokeProblem({ ...r, issuerTop: null }), null);
 });
