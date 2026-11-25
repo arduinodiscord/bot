@@ -12,10 +12,14 @@ const client = new SapphireClient({
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildInvites,
     GatewayIntentBits.MessageContent,
+    // Modmail: members DM the bot to reach staff (src/listeners/modmailDm.ts).
+    GatewayIntentBits.DirectMessages,
   ],
   // Leave events for members not in the cache (most of a 41k-member server)
   // are only emitted as partials; without these they are silently dropped.
-  partials: [Partials.GuildMember, Partials.User],
+  // Channel: DM channels are never cached up front, so without it the first
+  // DM from a member (modmail) is dropped.
+  partials: [Partials.GuildMember, Partials.User, Partials.Channel],
   presence: {
     activities: [{ name: `/tag • v${version}`, type: ActivityType.Watching }],
   },
