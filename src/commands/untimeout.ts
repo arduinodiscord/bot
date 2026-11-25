@@ -1,0 +1,68 @@
+import { ApplicationCommandRegistry, Command } from '@sapphire/framework';
+import { InteractionContextType, MessageFlags, PermissionFlagsBits } from 'discord.js';
+import {
+  REASON_MAX,
+  auditReason,
+  missingPermission,
+  recordModAction,
+  resolveTarget,
+  respond,
+} from '../utils/moderation/actions';
+
+/** /untimeout: lift a member's timeout early. */
+export class UntimeoutCommand extends Command {
+  public constructor(context: Command.Context, options: Command.Options) {
+    super(context, {
+      ...options,
+      name: 'untimeout',
+      description: "Remove a member's timeout.",
+    });
+  }
+
+  public override registerApplicationCommands(registry: ApplicationCommandRegistry) {
+    registry.registerChatInputCommand((builder) =>
+      builder
+        .setName(this.name)
+        .setDescription(this.description)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+        .setContexts(InteractionContextType.Guild)
+        .addUserOption((option) =>
+          option.setName('user').setDescription('Member to un-time-out').setRequired(true)
+        )
+        .addStringOption((option) =>
+          option.setName('reason').setDescription('Why').setMaxLength(REASON_MAX)
+        )
+    );
+  }
+
+  public override async chatInputRun(interaction: Command.ChatInputCommandInteraction) {
+    if (!interaction.inCachedGuild()) return respond(interaction, 'This only works in the server.');
+    const denied = missingPermission(interaction, PermissionFlagsBits.ModerateMembers, 'Moderate Members');
+    if (denied) return respond(interaction, denied);
+
+    const user = interaction.options.getUser('user', true);
+    const reason = interaction.options.getString('reason');
+    const target = await resolveTarget(interaction, user, { botActs: true, requireMember: true });
+    if ('error' in target) return respond(interaction, target.error);
+    const member = target.member!;
+    if (!member.isCommunicationDisabled())
+      return respond(interaction, `<@${user.id}> isn't timed out.`);
+    if (!member.moderatable)
+      return respond(interaction, "I can't change their timeout (they may outrank me).");
+
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    try {
+      await member.timeout(null, auditReason(interaction.user, reason));
+    } catch (error) {
+      this.container.logger.warn(`/untimeout of ${user.id} failed:`, error);
+      return respond(interaction, `Removing the timeout from <@${user.id}> failed.`);
+    }
+    await recordModAction(interaction.client, {
+      action: 'untimeout',
+      moderatorId: interaction.user.id,
+      targetId: user.id,
+      reason,
+    });
+    return respond(interaction, `Removed the timeout from <@${user.id}>.`);
+  }
+}

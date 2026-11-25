@@ -1,0 +1,65 @@
+import type { Guild, GuildMember } from 'discord.js';
+
+/** Everything the hierarchy decision needs, as plain data (unit-testable). */
+export interface HierarchyInput {
+  invokerId: string;
+  targetId: string;
+  botId: string;
+  ownerId: string;
+  /** Position of the invoker's highest role. */
+  invokerTop: number;
+  /** Position of the target's highest role, or null if they aren't a member. */
+  targetTop: number | null;
+  /** Position of the bot's highest role. */
+  botTop: number;
+  /**
+   * Whether the bot itself will act on the target (timeout/kick/ban), so its
+   * own role must outrank theirs. False for record-only actions like /warn.
+   */
+  botActs: boolean;
+}
+
+/**
+ * Decide whether a moderator may act on a target. Returns a refusal message,
+ * or null when the action is allowed. Refuses: yourself, the bot, the server
+ * owner, anyone whose highest role is at or above yours (unless you own the
+ * server), and, when the bot acts, anyone at or above the bot's highest role.
+ * Non-members (e.g. a ban by ID) only get the identity checks.
+ */
+export function hierarchyProblem(input: HierarchyInput): string | null {
+  if (input.targetId === input.invokerId)
+    return "You can't use this on yourself.";
+  if (input.targetId === input.botId) return "I won't act on myself.";
+  if (input.targetId === input.ownerId)
+    return "You can't use this on the server owner.";
+  if (input.targetTop === null) return null;
+  if (input.invokerId !== input.ownerId && input.targetTop >= input.invokerTop)
+    return "Their highest role is equal to or above yours, so you can't act on them.";
+  if (input.botActs && input.targetTop >= input.botTop)
+    return "Their highest role is equal to or above mine, so I can't act on them. Move my role higher first.";
+  return null;
+}
+
+/**
+ * Run the hierarchy check against live guild data. `target` is null when the
+ * user isn't in the server.
+ */
+export async function checkHierarchy(
+  guild: Guild,
+  invoker: GuildMember,
+  targetId: string,
+  target: GuildMember | null,
+  botActs: boolean
+): Promise<string | null> {
+  const me = guild.members.me ?? (await guild.members.fetchMe());
+  return hierarchyProblem({
+    invokerId: invoker.id,
+    targetId,
+    botId: me.id,
+    ownerId: guild.ownerId,
+    invokerTop: invoker.roles.highest.position,
+    targetTop: target ? target.roles.highest.position : null,
+    botTop: me.roles.highest.position,
+    botActs,
+  });
+}
