@@ -34,13 +34,15 @@ Co-Authored-By: Claude <noreply@anthropic.com>
 **Framework:** [Sapphire](https://www.sapphirejs.dev) on top of discord.js v14. Sapphire auto-discovers and registers files from:
 - `src/commands/` — slash commands
 - `src/listeners/` — Discord gateway event handlers
-- `src/interaction-handlers/` — button/select-menu interaction handlers
+- `src/interaction-handlers/` — button/select-menu/modal interaction handlers
 
-**Entry point:** `src/index.ts` — creates the `SapphireClient` with the required gateway intents and calls `client.login()`.
+**Entry point:** `src/index.ts` — creates the `SapphireClient` and calls `client.login()`. Intents: Guilds, GuildMessages, GuildMembers, GuildInvites, MessageContent, AutoModerationExecution, DirectMessages (privileged: Message Content, Server Members; no Presence). Partials: GuildMember, User, Message, Channel. The message cache is capped at 200/channel and swept so nothing outlives 24h (PRIVACY.md promise; the message log depends on it).
 
-**Configuration:** `src/utils/config.ts` is the single source of truth for all env vars. Every feature self-disables when its channel/role ID env var is unset. Automod thresholds all have sensible defaults overridable via `AUTOMOD_*` env vars. Only `BOT_TOKEN` is required.
+**Configuration:** `src/utils/config.ts`; every feature self-disables until configured, only `BOT_TOKEN` is required. Non-secret settings are moving to a live-updatable settings store.
 
-**Database:** Optional Postgres via Prisma 7 with the `@prisma/adapter-pg` driver adapter. `src/utils/db.ts` exports a Prisma client (or `null` when `DATABASE_URL` is unset). Automod runs fully in-memory without a DB; only the spam-image blocklist and analytics/audit tables require persistence. Schema: `prisma/schema.prisma`.
+**Database:** Optional Postgres via Prisma 7 with the `@prisma/adapter-pg` driver adapter. `src/utils/db.ts` exports a Prisma client (or `null` when `DATABASE_URL` is unset). Automod runs in-memory without a DB; the blocklist, moderation history (warnings), automod filter lists and analytics persist when present. **Modmail requires it.** Schema: `prisma/schema.prisma`. Retention sweep: `src/utils/retention.ts`.
+
+**Startup check** (`src/utils/startupCheck.ts`): logs missing guild/channel permissions for configured channels (incl. Kick Members, Manage Server). Modmail checks its own channels in `src/listeners/modmailReady.ts`.
 
 **Automod pipeline** (`src/utils/automod/`):
 - `signature.ts` — cheap metadata fingerprint per image attachment
@@ -51,34 +53,28 @@ Co-Authored-By: Claude <noreply@anthropic.com>
 - `blocklist.ts` — confirmed-spam fingerprint store (in-memory + DB)
 - `incidents.ts` — creates `Incident` objects passed to the console
 - `console.ts` — builds moderator alert embeds with action buttons (Confirm / Timeout / Ban / Delete / Not spam)
+- `joinRaid.ts` — join-wave detection (+ optional minimum account age, checked in `memberAdd.ts`); buttons in `src/interaction-handlers/joinRaid.ts` (raise/restore verification level, kick wave, dismiss)
 
 The whole pipeline is triggered in `src/listeners/messageCreate.ts`. The three detectors (image, flood, crosspost) run independently on each message.
+
+**Automod text rules** (`src/utils/automod/rules/`, the YAGPDB replacement): `evaluate.ts` runs the rules (composite Spam: phishing/lookalike links, foreign invites, masked links, duplicates, denylist, Discord AutoMod hits, invite in join name; Soft Block for `# ` headings; banned words, mentions, caps, emoji, newlines); `enforce.ts` applies actions; `violations.ts` counts spam violations (3 in 48h → kick, mirrored to `ModerationAction`). Listeners: `automodRules.ts`, `automodRulesEdit.ts`, `automodDiscordAction.ts`, `automodJoinName.ts`. Lists (`AutomodFilter` table, `automod/filters.ts`) are edited with `/automod`; alert buttons in `automodRuleModeration.ts`.
+
+**Moderation** (`src/utils/moderation/`): helpers for `/warn /warnings /delwarn /timeout /untimeout /kick /ban /unban /purge` — `actions.ts` (permission/target checks, DM, record, mod-action log post), `hierarchy.ts` (rank checks), `escalation.ts` (warn → timeout), `store.ts` (history/warning queries), `duration.ts`, `purge.ts`. Actions post to the mod-action log channel (falls back to the mod log).
+
+**Logs** (`src/utils/modlog/` — not `utils/logs/`, which `.gitignore`'s `logs` pattern hides): `messageLog.ts` (edit/delete/bulk-delete, listeners `messageUpdate/messageDelete/messageDeleteBulk.ts`) and `memberLog.ts` (nickname/role/name/timeout, listeners `guildMemberUpdate.ts`, `userUpdate.ts`).
+
+**Modmail** (`src/utils/modmail/`): `service.ts` is the transport-agnostic core (open/relay/close tickets) and `hooks.ts` a typed event hub, both meant to back a future dashboard; `dmFlow.ts` handles DMs (listeners `modmailDm.ts`, `modmailDmEdit.ts`); commands `reply areply note snippet close block unblock contact`; buttons/modals in `src/interaction-handlers/modmail*.ts`; scheduled closes in `sweep.ts`. Tickets are private threads (text channel) or forum posts.
 
 **Tags** (`src/utils/tags.ts`): A `Record<string, Tag>` map. Each entry has optional `embeds`, `components`, `content` (string or `(user?) => string`), `botCommandsOnly`, and `suggest` (a `{ pattern: RegExp, prompt: string }` for keyword auto-suggestion). To add a tag: add it to `tags.ts` and add a choice in `src/commands/tag.ts`.
 
 **Help-channel workflow:** Configured via `HELP_CHANNEL_IDS` (forum or text channels). New help threads get a "Mark Solved" button (`src/listeners/threadCreate.ts`), auto-needinfo if thin (`src/utils/helpPosts.ts`), and are tracked by the stale-post sweep (`src/utils/staleHelpSweep.ts`). The `/solved` command and `solvedButton` interaction handler prefix the thread title with a checkmark and archive it (no forum tags are applied).
 
-## `revamp` branch — work in progress
+## Helper-assist suite
 
-All active development is on `revamp`. The branch adds substantial new features on top of the automod core that was ported/built on `main`.
+- Keyword → tag auto-suggest (`src/listeners/tagSuggest.ts`, triggers co-located as `suggest` in `tags.ts`), unformatted-code nudge, opt-in "just ask" nudge; staff and `SUGGEST_IMMUNE_ROLE_IDS` holders exempt, per-user cooldown, `SUGGEST_IGNORE_CHANNEL_IDS`.
+- "Request more info" message context-menu (`src/commands/requestInfo.ts`).
+- Solve workflow (`/solved`, Mark Solved button, shared `src/utils/solveThread.ts`), auto-needinfo on thin posts, stale-post nudge/auto-archive (`staleHelpSweep.ts`, 72h/168h), `/openposts`. Help channels may be forum or text channels.
 
-**Automod additions (revamp):**
-- Text-flooding detector (`automod/flood.ts`) — flags N short messages from one user in a sliding window; alerts only by default, `AUTOMOD_FLOOD_AUTO_TIMEOUT=true` to also time out.
-- Cross-channel question-spam detector (`automod/crosspost.ts`) — two signals: near-identical fan-out (Jaccard similarity ≥ threshold, any tenure) alerts, and auto-deletes duplicates only with `AUTOMOD_CROSSPOST_AUTO_DELETE=true` (default off); new-member spread (posting substantively in many channels even when reworded) alerts only.
+## Testing a full setup
 
-**Helper-assist suite (revamp, built in three phases):**
-
-*Phase 1* — reduces repetitive load on community helpers:
-- Keyword → tag auto-suggest (`src/listeners/tagSuggest.ts`): tag entries each carry a `suggest: { pattern, prompt }` field; the listener matches incoming messages and offers a one-click tag button with a per-user cooldown. Toggle: `TAG_SUGGEST_ENABLED`.
-- "Request more info" message context-menu (`src/commands/requestInfo.ts`): right-click any message to post the `needinfo` checklist to the asker in one click. Limited to `REQUEST_INFO_ROLE_IDS` holders and staff (unset = staff only).
-- Solve workflow: `/solved [helper]` command + "Mark Solved" button on new help threads. Shared logic in `src/utils/solveThread.ts` titles the thread with a checkmark, credits the helper, and archives. OP or staff only.
-
-*Phase 2* — broader coverage and close-the-loop on help posts:
-- Tag `suggest` triggers co-located in `tags.ts` (moved out of `tagSuggest.ts`) — adding a suggestible tag is now a one-place change.
-- Unformatted-code nudge: detects plain-text code pastes and offers the `codeblock` tag. Toggle: `CODE_FORMAT_SUGGEST_ENABLED`.
-- "Just ask" nudge: conservative patterns catch "can I ask?" / "anyone here?" and reply with the `ask` tag. Off by default; enable with `ASK_SUGGEST_ENABLED=true`.
-- Auto-needinfo on thin posts: new help thread with short content and no code/image gets the `needinfo` checklist automatically. Toggle: `HELP_AUTO_NEEDINFO`, threshold: `HELP_NEEDINFO_MIN_CHARS`.
-- Stale-post sweep (`src/utils/staleHelpSweep.ts`): nudges open posts idle past `HELP_STALE_NUDGE_HOURS` (default 72h), then auto-archives if no human replies within a further `HELP_STALE_ARCHIVE_HOURS` (default 168h). Runs on an unref'd interval started in the `ready` listener.
-- `/openposts` command (`src/commands/openPosts.ts`): ephemeral digest of open help posts, oldest-waiting first. Backed by `src/utils/helpPosts.ts` (shared with the sweep).
-
-*Phase 3 (timing refinement)* — lengthened stale-post defaults (24h→72h nudge, 72h→168h archive) and generalised help-channel support: `HELP_CHANNEL_IDS` accepts both forum channels and regular text channels; threads inside either get the same lifecycle. Legacy `HELP_FORUM_CHANNEL_IDS` still works and is merged in.
+`scripts/setup-test-server.mjs` creates every feature's channels in a test server (bot needs Administrator there) and writes their IDs to `.env`. Refuses to run against the Arduino server.

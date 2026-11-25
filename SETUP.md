@@ -11,27 +11,30 @@ Step-by-step deployment on a Dockge server.
 3. In the left sidebar → **Bot**:
    - Click **Reset Token** → copy it. This is your `BOT_TOKEN`. Keep it secret.
    - Under **Privileged Gateway Intents**, enable **only** these two:
-     - **Server Members Intent** (required for join/leave logging and new-member detection)
-     - **Message Content Intent** (required for tag suggestions, automod, and help-post detection)
+     - **Server Members Intent** (join/leave and member-update logs, join-raid detection, new-member detection)
+     - **Message Content Intent** (tag suggestions, automod, the message edit/delete log, help-post detection)
    - Leave **Presence Intent** off — the bot does not use it.
+   - The bot also uses the non-privileged **Auto Moderation Execution** (Discord AutoMod hits feed the automod Spam rule) and **Direct Messages** (modmail) intents; these need no toggle.
 4. In the left sidebar → **OAuth2 → URL Generator**:
    - Scopes: `bot`, `applications.commands`
    - Bot permissions:
-     - `View Channels`, `Read Message History`
+     - `View Channels`, `Read Message History` (stale-post sweep, `/purge`, modmail threads)
      - `Send Messages`, `Send Messages in Threads`, `Embed Links`
-     - `Attach Files` (mod-log alerts attach an evidence image)
-     - `Manage Messages` (automod deletes, crosspost publishing)
-     - `Manage Threads` (solve / stale-post archiving)
-     - `Moderate Members` (automod timeouts), `Ban Members` (console ban button)
-     - `Manage Server` (reading invites for join-source tracking with `JOIN_LEAVE_LOG_CHANNEL_ID`)
+     - `Attach Files` (alert evidence images, bulk-delete and modmail transcripts, modmail attachments)
+     - `Add Reactions` (not strictly needed today: modmail's ✅/❌ delivery reactions are in DMs, which need no server permission)
+     - `Manage Messages` (automod deletes, `/purge`, crosspost publishing)
+     - `Manage Threads` (solve / stale-post archiving, locking and archiving modmail tickets, seeing private ticket threads)
+     - `Create Private Threads` (modmail tickets in a text channel)
+     - `Moderate Members` (timeouts), `Kick Members` (`/kick`, spam-violation and join-raid kicks), `Ban Members` (`/ban`, `/unban`, console ban buttons)
+     - `Manage Server` (invite lookup for join-source tracking, Discord AutoMod events, raising the verification level during a join raid)
      - `Manage Roles` (the role-select buttons add/remove opt-in roles)
    - Copy the generated URL, paste it in a browser, and invite the bot to your server.
-   - Drag the bot's role **above** the member roles it must be able to time out or ban, and above the opt-in roles it toggles.
+   - Drag the bot's role **above** the member roles it must be able to time out, kick or ban, and above the opt-in roles it toggles.
 
-   Instead of the URL generator you can fill in this template (Application ID is on the app's **General Information** page). `1391837965348` is exactly the permission list above:
+   Instead of the URL generator you can fill in this template (Application ID is on the app's **General Information** page). `1460557442150` is exactly the permission list above:
 
    ```
-   https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot+applications.commands&permissions=1391837965348
+   https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot+applications.commands&permissions=1460557442150
    ```
 
    Re-inviting an already-present bot with this URL updates its managed role's permissions without kicking it.
@@ -59,6 +62,33 @@ Gather the IDs you need for the features you want to use:
 | Mod / immune roles | `AUTOMOD_IMMUNE_ROLE_IDS` (comma-separated) |
 
 You only need the IDs for features you intend to use. Features self-disable when their ID is left blank.
+
+Newer features (mod-action log, message log, member log, modmail) also take a channel ID each; [`.env.example`](.env.example) lists the current variables. Configuration is moving to a live-updatable settings store, and its setup details will follow with it.
+
+### Staff channels
+
+Create these as private staff channels (hidden from `@everyone`) for the features you use, and make sure the bot's role can see them:
+
+| Channel | What lands there | Bot needs |
+|---|---|---|
+| Mod log (automod console) | Automod and join-raid alerts with action buttons | View, Send, Embed Links, Attach Files |
+| Mod-action log | Every moderation-command action (falls back to the mod log) | View, Send, Embed Links |
+| Message log | Message edits, deletes and bulk deletes (`.txt` transcript) | View, Send, Embed Links, Attach Files |
+| Member log | Nickname, role, name and timeout changes (falls back to the join/leave log) | View, Send, Embed Links |
+| Modmail | One private thread per ticket (text channel) or one post per ticket (forum; tags named `Open`/`Closed` are applied if present) | View, Send, Send in Threads, Embed Links, Attach Files, Read History, Manage Threads, Create Private Threads (text channel) |
+| Modmail log | Closed tickets with a `.txt` transcript | View, Send, Embed Links, Attach Files |
+
+Modmail needs the database (Postgres), and the modmail slash commands default to **Moderate Members**; to let other staff roles use them, grant the commands to those roles in **Server Settings → Integrations**.
+
+### Test server
+
+To try everything in a throwaway server, invite a dev copy of the bot with **Administrator**, put its `BOT_TOKEN` and the test server's `SERVER_ID` in `.env`, and run:
+
+```bash
+node scripts/setup-test-server.mjs
+```
+
+It creates a `bot-test` category with the log, modmail, bot-commands and help (forum) channels (staff ones hidden from `@everyone`) and writes their IDs into `.env`. It is safe to re-run (channels are reused by name) and refuses to run against the Arduino server.
 
 > **Arduino deployment:** set `SERVER_ID`, `BOT_COMMANDS_CHANNEL_ID` and `MOD_LOG_CHANNEL_ID` explicitly in `.env`. `SERVER_ID` and `BOT_COMMANDS_CHANNEL_ID` default to the official Arduino server, but if `SERVER_ID` doesn't match the guild the bot is in, automod, tags, suggestions and help features silently do nothing. Without `MOD_LOG_CHANNEL_ID`, all spam detection is off.
 
@@ -142,9 +172,12 @@ The **startup check** verifies the configuration against the live server and log
 - `Startup check: bot is not in SERVER_ID=...` (error) — wrong `SERVER_ID`; the log lists the guilds the bot *is* in. Nearly every feature is inert until fixed.
 - `Startup check: <VAR> <id> not found in <guild>` — a configured channel ID is wrong or the bot can't see it.
 - `Startup check: <VAR> #channel: missing ...` / `help channel #...: missing ...` — the bot lacks a channel permission there.
-- `Startup check: automod guild permissions missing: ...` — Manage Messages / Moderate Members / Ban Members not granted.
-- `Startup check: bot's highest role (...) is at the bottom of the role list` — move the bot's role up so it can time out/ban.
+- `Startup check: automod guild permissions missing: ...` — Manage Messages / Moderate Members / Ban Members / Kick Members / Manage Server not granted.
+- `Startup check: bot's highest role (...) is at the bottom of the role list` — move the bot's role up so it can time out/kick/ban.
 - `Automod: MOD_LOG_CHANNEL_ID is not set — ALL spam detection is disabled` — set it.
+- `Modmail: ...` — modmail logs whether it is enabled (it needs its channel **and** the database) and any missing permission in the modmail and modmail-log channels.
+
+The mod-action, message and member log channels are checked the same way when set.
 
 ---
 
@@ -159,6 +192,10 @@ Type `/` in your server — the bot's commands should appear:
 | `/solved [helper]` | thread owner, staff | Mark a help thread solved, credit the helper, archive it |
 | `/openposts` | everyone (ephemeral) | Digest of open help posts, oldest-waiting first |
 | `/ping`, `/about` | everyone | Health check / bot info |
+| Moderation: `/warn`, `/warnings`, `/delwarn`, `/timeout`, `/untimeout` | Moderate Members | Warnings and timeouts, logged to the mod-action log |
+| Moderation: `/kick` · `/ban`, `/unban` · `/purge` | Kick Members · Ban Members · Manage Messages | Remove members, bulk-delete recent messages |
+| `/automod` | Manage Server | Edit the banned-word list, website denylist and invite allowlist; show rule status |
+| Modmail: `/reply`, `/areply`, `/note`, `/snippet`, `/close`, `/block`, `/unblock`, `/contact` | Moderate Members | Answer and manage modmail tickets (inside a ticket thread) |
 | `/say` | Manage Server | Send a custom embed as the bot. `description` and field values take a literal `\n` for a line break. `fields` format: `Name::Value \| Name::Value` (e.g. `Rules::Be nice \| Help::Ask in #help`) |
 | **Request more info** (message context menu: right-click a message → **Apps**) | roles in `REQUEST_INFO_ROLE_IDS` and staff (cooldown; none for Manage Messages) | Replies to that message with the `needinfo` checklist for its author |
 
@@ -189,9 +226,9 @@ For example, promoting from a beta/test application to the production one, or vi
 
 1. **Stop the old instance** (`docker compose stop bot` in its stack directory) so two bots never act on the same messages.
 2. On the **new** application's **Bot** page, enable the **Server Members** and **Message Content** privileged intents (section 1). Without them the bot logs in but automod, tags and join logging silently see nothing.
-3. **Invite** the new bot with the permissions URL from section 1 (`permissions=1391837965348`, `client_id` = the new Application ID).
-4. **Recreate channel permission overwrites** for the new bot's role wherever the old bot had them: the mod-log channel (View, Send, Embed Links, Attach Files), help channels (View, Send Messages in Threads, Manage Threads), the bot-commands channel, and any private/staff channels it must read. Overwrites are per role, so none carry over.
-5. In **Server Settings → Roles**, drag the new bot's role **above** the member roles it must time out/ban and the opt-in roles it toggles.
+3. **Invite** the new bot with the permissions URL from section 1 (`permissions=1460557442150`, `client_id` = the new Application ID).
+4. **Recreate channel permission overwrites** for the new bot's role wherever the old bot had them: the mod-log channel (View, Send, Embed Links, Attach Files), the other log and modmail channels (see the staff-channel table in section 2), help channels (View, Send Messages in Threads, Manage Threads), the bot-commands channel, and any private/staff channels it must read. Overwrites are per role, so none carry over.
+5. In **Server Settings → Roles**, drag the new bot's role **above** the member roles it must time out/kick/ban and the opt-in roles it toggles.
 6. **Kick the old (beta) bot** from the server. Otherwise both sets of slash commands show up in `/` and members pick the wrong one.
 7. Put the new `BOT_TOKEN` in `.env` and redeploy (section 5). Messages the old bot posted keep their buttons (role-select message, Mark Solved, mod-log alerts), but those buttons belong to the old application and **stop working**: repost the role-select message (and update `ROLE_SELECT_MESSAGE_ID`), and handle old mod-log alerts manually.
 8. **Read the `Startup check:` log line.** `OK` means guild, channels and permissions line up; any warning names the missing channel or permission.
@@ -200,7 +237,7 @@ For example, promoting from a beta/test application to the production one, or vi
 
 ## 8. Data retention and logs
 
-The bot enforces the retention periods in [PRIVACY.md](PRIVACY.md) itself: a daily sweep (started at login, `src/utils/retention.ts`) deletes join/leave analytics older than 90 days and moderation-action records older than 365 days. It needs no configuration, but only runs while the bot does.
+The bot enforces the retention periods in [PRIVACY.md](PRIVACY.md) itself: a daily sweep (started at login, `src/utils/retention.ts`) deletes join/leave analytics older than 90 days, moderation-action records older than 365 days, and closed modmail tickets (with their transcripts) after `MODMAIL_RETENTION_DAYS` (default 365). It needs no configuration, but only runs while the bot does.
 
 Container logs contain user and channel IDs, so `docker-compose.yml` rotates the bot's logs with the `json-file` driver (5 files × 10 MB, oldest overwritten). Don't move the bot service to a log driver that archives indefinitely without updating PRIVACY.md.
 
@@ -209,6 +246,8 @@ Container logs contain user and channel IDs, so `docker-compose.yml` rotates the
 ## Environment variable reference
 
 All variables are optional except `BOT_TOKEN`. Leaving a variable blank uses the default shown.
+
+> This reference predates the moderation, log, join-raid, automod-rule and modmail settings; [`.env.example`](.env.example) lists every current variable. Non-secret settings are moving to a live-updatable settings store.
 
 ### Core
 
