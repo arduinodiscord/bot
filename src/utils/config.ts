@@ -294,3 +294,56 @@ export const seedScamKeywords = (() => {
   const override = idList(process.env.AUTOMOD_SCAM_KEYWORDS).map((k) => k.toLowerCase());
   return override.length > 0 ? override : DEFAULT_SCAM_KEYWORDS;
 })();
+
+// --- Logs and join-raid ---
+
+/**
+ * Message edit/delete log channel. Unset disables message logging. Edited and
+ * deleted message text is only ever held in the in-memory message cache
+ * (bounded to 24 hours in src/index.ts) and posted here; it is never stored.
+ */
+export const MESSAGE_LOG_CHANNEL_ID = process.env.MESSAGE_LOG_CHANNEL_ID ?? '';
+
+/**
+ * Member-update log channel (nickname, role, name and timeout changes). Falls
+ * back to JOIN_LEAVE_LOG_CHANNEL_ID; unset both to disable member-update logs.
+ */
+export const MEMBER_LOG_CHANNEL_ID =
+  process.env.MEMBER_LOG_CHANNEL_ID ?? JOIN_LEAVE_LOG_CHANNEL_ID;
+
+/** Channels (or thread parents/forums) whose message edits/deletes are never logged. */
+export const logIgnoreChannelIds = idList(process.env.LOG_IGNORE_CHANNEL_IDS);
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Parse a positive number of days into ms; unset or invalid means "off" (null). */
+const optionalDaysMs = (value: string | undefined): number | null => {
+  const parsed = Number(value);
+  return value !== undefined && Number.isFinite(parsed) && parsed > 0 ? parsed * DAY_MS : null;
+};
+
+/**
+ * Join-raid detection. Alerts go to MOD_LOG_CHANNEL_ID; unset that (or set
+ * RAID_DETECTION_ENABLED=false) to disable.
+ */
+export const joinRaidConfig = {
+  enabled: process.env.RAID_DETECTION_ENABLED !== 'false',
+  /** Joins within the window that trigger an alert regardless of account age. */
+  joinThreshold: posInt(process.env.RAID_JOIN_THRESHOLD, 10),
+  /** Sliding window (ms) for counting joins. Default 60s. */
+  windowMs: posInt(process.env.RAID_JOIN_WINDOW_MS, 60_000),
+  /** Young-account joins within the window that trigger an alert. */
+  youngThreshold: posInt(process.env.RAID_YOUNG_THRESHOLD, 5),
+  /** Accounts younger than this count as "young" for the raid trigger. */
+  youngAccountMs: posInt(process.env.RAID_YOUNG_ACCOUNT_DAYS, 7) * DAY_MS,
+  /**
+   * A wave stays open (later joins update the same alert instead of posting a
+   * new one) until no join has arrived for this long. Default 5 minutes.
+   */
+  waveQuietMs: posInt(process.env.RAID_WAVE_QUIET_MS, 5 * 60_000),
+  /** Optional new-account gate: younger accounts are flagged in the join log. Null = off. */
+  minAccountAgeMs: optionalDaysMs(process.env.RAID_MIN_ACCOUNT_AGE_DAYS),
+  /** 'kick' also kicks gated accounts; anything else (default) only flags them. */
+  minAccountAgeAction:
+    process.env.RAID_MIN_ACCOUNT_AGE_ACTION === 'kick' ? ('kick' as const) : ('alert' as const),
+};
