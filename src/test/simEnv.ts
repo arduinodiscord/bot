@@ -1,17 +1,25 @@
-/**
- * Environment for the automod simulation tests. Must be imported BEFORE
- * anything that pulls in `utils/config`, which reads the environment once at
- * module load.
- */
-export const SIM_GUILD_ID = 'guild-1';
-export const SIM_MOD_LOG_ID = 'modlog-1';
+import { setSettingsForTests } from '../utils/settings/store';
 
-process.env.BOT_TOKEN ||= 'test';
-process.env.SERVER_ID = SIM_GUILD_ID;
-process.env.MOD_LOG_CHANNEL_ID = SIM_MOD_LOG_ID;
-// Matches production: low-confidence alerts are posted, not suppressed.
-process.env.AUTOMOD_LOG_LOW_CONFIDENCE = 'true';
-// No tesseract in tests; the keyword/OCR-link signals read ''.
-process.env.OCR_ENABLED = 'false';
+/**
+ * Settings for the automod simulation tests. Settings are read live, so
+ * import order no longer matters; this module only fixes the values.
+ */
+export const SIM_GUILD_ID = '100000000000000001';
+export const SIM_MOD_LOG_ID = '100000000000000002';
+
 // In-memory only: no Postgres.
 delete process.env.DATABASE_URL;
+
+/** Apply the simulation's settings (also re-applied by tests that reset the store). */
+export function applySimSettings(): void {
+  setSettingsForTests({
+    'core.serverId': SIM_GUILD_ID,
+    'logs.modChannelId': SIM_MOD_LOG_ID,
+    // Matches production: low-confidence alerts are posted, not suppressed.
+    'automod.score.logLowConfidence': true,
+    // No tesseract in tests; the keyword/OCR-link signals read ''.
+    'automod.ocr.enabled': false,
+  });
+}
+
+applySimSettings();

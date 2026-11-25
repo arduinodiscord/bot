@@ -7,7 +7,7 @@ import {
   type Message,
 } from 'discord.js';
 import { resolveTag } from '../utils/resolveTag';
-import { requestInfoRoleIds } from '../utils/config';
+import { config } from '../utils/config';
 
 /**
  * Whether a member may use "Request more info": staff always; otherwise only
@@ -17,7 +17,7 @@ import { requestInfoRoleIds } from '../utils/config';
 export function mayRequestInfo(
   isStaff: boolean,
   roleIds: readonly string[],
-  allowed: readonly string[] = requestInfoRoleIds
+  allowed: readonly string[] = config.requestInfoRoleIds
 ): boolean {
   return isStaff || roleIds.some((id) => allowed.includes(id));
 }

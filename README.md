@@ -4,7 +4,7 @@
 
 ### The community bot powering the official **[Arduino Discord](https://arduino.cc/discord)**
 
-Helpful tags, image-spam moderation, and server automation — built for the people who keep the server running.
+Helpful tags, moderation, automod, logs, modmail and server automation — built for the people who keep the server running.
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![discord.js](https://img.shields.io/badge/discord.js-14-5865F2?logo=discord&logoColor=white)](https://discord.js.org)
@@ -22,6 +22,11 @@ Helpful tags, image-spam moderation, and server automation — built for the peo
 |---|---|
 | 🏷️ **Slash-command tags** | Curated troubleshooting guides (`/tag`) — AVRDUDE errors, level shifters, powering boards, and more |
 | 🛡️ **Image-spam automod** | Catches the image-cluster spam wave with burst + cross-channel fan-out + perceptual-hash detection, and a one-click moderator console |
+| 🚫 **Automod text rules** | The server's old YAGPDB rules: phishing/lookalike links, foreign invites, masked links, duplicates, a website denylist and Discord AutoMod hits → delete + 3h timeout, kick on repeat; plus banned words, mentions, caps, emoji and newline limits |
+| 🔨 **Moderation commands** | `/warn` (with optional auto-timeout escalation), `/warnings`, `/timeout`, `/kick`, `/ban`, `/purge`… every action logged to a mod-action channel |
+| 📜 **Logs** | Message edits/deletes/bulk deletes, member nickname/role/name/timeout changes, join/leave with invite source |
+| 🚨 **Join-raid detection** | Alerts on a wave of joins (or of young accounts), with buttons to raise verification or kick the wave; optional minimum account age |
+| 📬 **Modmail** | Members DM the bot; each conversation becomes a staff ticket thread with replies, notes, snippets, scheduled close and transcripts |
 | 🧰 **Server automation** | Auto-crosspost, join/leave + invite-source logging, role-select buttons, message-link quoting |
 | 🗣️ **Staff tooling** | `/say` to broadcast rich embeds as the bot |
 | 🐳 **One-command deploy** | `docker compose up` — bot + Postgres, migrations applied automatically |
@@ -57,19 +62,10 @@ npm run dev                   # rebuilds on change (tsc -w) and restarts the bot
 
 ## ⚙️ Configuration
 
-Everything is driven by environment variables (see [`.env.example`](.env.example)).
-Only `BOT_TOKEN` is required; **every other feature self-disables** until you
-give it a channel or role id, so you can adopt them one at a time.
-
-| Variable | Purpose |
-|---|---|
-| `BOT_TOKEN` | **Required.** Your Discord bot token |
-| `MOD_LOG_CHANNEL_ID` | Enables the image-spam automod console |
-| `DATABASE_URL` | Postgres connection (optional — runs in-memory without it; wired automatically by Docker) |
-| `JOIN_LEAVE_LOG_CHANNEL_ID` | Member join/leave + invite-source logging |
-| `CROSSPOST_CHANNEL_IDS` · `CROSSPOST_LOG_CHANNEL_ID` | Auto-publish announcement channels |
-| `ROLE_SELECT_MESSAGE_ID` · `EVENT_NOTIFS_ROLE_ID` · `SERVER_UPDATE_NOTIFS_ROLE_ID` | Button-based opt-in roles |
-| `AUTOMOD_*` | Detector thresholds & timeouts (sensible defaults; see `.env.example`) |
+Only `BOT_TOKEN` is required (plus `DATABASE_URL`, which Docker wires up, for
+anything that stores data); every other feature self-disables until it is
+configured. Non-secret configuration is moving to a live-updatable settings
+store; for now, [`.env.example`](.env.example) lists the current variables.
 
 ---
 
@@ -84,10 +80,43 @@ All commands are Discord **slash commands** — type `/` in the server.
 | `/openposts` | List open help posts waiting for an answer, oldest first (ephemeral) |
 | `/about` | Bot, Node, and version info |
 | `/ping` | Latency & uptime |
-| `/say channel:<#ch> title:… description:…` | **Staff only** — send a custom embed (optional `fields` as `name \| value` per line, and `thumbnail`) |
+| `/say channel:<#ch> title:… description:…` | **Manage Server** — send a custom embed (optional `fields` as `Name::Value \| Name::Value`, and `thumbnail`) |
 
 Plus a **"Request more info"** right-click (message context-menu) action that
 posts the `needinfo` checklist to an asker in one click.
+
+<details>
+<summary><strong>🔨 Moderation commands</strong> (staff; default permission shown, adjustable in Server Settings → Integrations)</summary>
+
+| Command | Default permission | Description |
+|---|---|---|
+| `/warn user reason` | Moderate Members | Warn a member: records it, DMs them and logs it (auto-timeout at `WARN_TIMEOUT_THRESHOLD`) |
+| `/warnings user` | Moderate Members | Show a user's warnings and moderation history (needs the database) |
+| `/delwarn id [reason]` | Moderate Members | Revoke a warning by its ID (shown in `/warnings`) |
+| `/timeout user duration [reason]` | Moderate Members | Time out a member (e.g. `10m`, `1h30m`; max 28 days) |
+| `/untimeout user [reason]` | Moderate Members | Remove a member's timeout |
+| `/kick user reason` | Kick Members | Kick a member from the server |
+| `/ban user reason [delete_messages]` | Ban Members | Ban a user (works by ID for users not in the server) |
+| `/unban user_id [reason]` | Ban Members | Unban a user by their ID |
+| `/purge count [user] [reason]` | Manage Messages | Bulk-delete up to 100 recent messages in this channel, optionally from one user |
+| `/automod filter add\|remove\|list` · `/automod status` | Manage Server | Edit the banned-word list, website denylist and invite allowlist; show which rules are on and their thresholds |
+
+</details>
+
+<details>
+<summary><strong>📬 Modmail commands</strong> (Moderate Members by default; used inside a ticket thread)</summary>
+
+| Command | Description |
+|---|---|
+| `/reply message [attachment]` | Reply to the ticket's user (shows your name) |
+| `/areply message [attachment]` | Reply anonymously, as "Arduino Staff Team" |
+| `/note text` | Add an internal note (not sent to the user) |
+| `/snippet send\|add\|remove\|list` | Send or manage saved replies (tags can be sent too; add/remove need Manage Messages) |
+| `/close [delay] [reason] [silent]` | Close now or after a delay (`2h`, `1d`; `cancel` stops a scheduled close) |
+| `/block user [reason] [duration]` · `/unblock user` | Stop (or allow again) a user opening tickets |
+| `/contact user [message] [anonymous]` | Open a ticket with a user from the staff side |
+
+</details>
 
 <details>
 <summary><strong>📚 Available <code>/tag</code> topics</strong></summary>
@@ -121,7 +150,7 @@ alert; bursts only alert. Every alert lands in the mod-log channel with
 loop. Members with *Manage Messages* (or a configured immune role) are never
 inspected.
 
-> Complements your existing YAGPDB AutoMod rather than replacing them.
+> Together with the [text rules](#-automod-text-rules) below, this replaces YAGPDB's AutoMod.
 
 ---
 
@@ -158,6 +187,59 @@ Short greetings and reactions (below `MIN_CHARS`) are ignored.
 
 ---
 
+## 🚫 Automod text rules
+
+A port of the server's YAGPDB AutoMod setup (`src/utils/automod/rules/`). Needs
+`MOD_LOG_CHANNEL_ID`; staff and immune roles are exempt, and edited messages are
+checked again.
+
+- **Spam** (one composite rule) — phishing and Discord/Steam lookalike links
+  (plus an optional downloaded phishing list), invites to other servers, masked
+  links that open a different domain than they show, the same message repeated
+  in one channel, a staff-managed website denylist, an invite in a joining
+  member's name, and messages Discord's own AutoMod flagged. A hit **deletes,
+  DMs, times out for 3 hours, records a violation and alerts mods**; **3
+  violations in 48 hours kick**.
+- **Soft Block** — single-line `# heading` messages are deleted silently.
+- **Banned words** (empty by default), **mass mentions**, **caps**, **emoji**
+  and **newlines** — delete with a short self-deleting notice.
+
+Each rule's actions and thresholds are tunable, and staff edit the
+banned-word list, website denylist and invite allowlist live with
+`/automod filter` (saved to Postgres when connected, in memory otherwise).
+Alerts carry **Time out / Ban / Not a violation** buttons.
+
+---
+
+## 🔨 Moderation & logs
+
+- **Moderation commands** (see [Commands](#-commands)) respect role hierarchy,
+  DM the target where relevant, and post every action to the mod-action log
+  channel (falls back to the automod mod-log). With a database, warnings and
+  actions are kept as moderation history; reaching a configurable number of
+  active warnings can time the member out automatically.
+- **Message log** — edits, deletes and bulk deletes (as a `.txt` transcript).
+  Old text comes only from the in-memory message cache, which is capped at 24
+  hours; it is never written to disk.
+- **Member log** — nickname, role, username/display-name and timeout changes.
+- **Join-raid detection** — a burst of joins, or of young accounts, posts one
+  alert per wave to the mod-log with **Raise verification level / Restore /
+  Kick listed accounts / Dismiss** buttons. An optional minimum account age
+  flags (or kicks) brand-new accounts as they join.
+
+---
+
+## 📬 Modmail
+
+Members DM the bot to reach staff. After a "Send this to the staff?"
+confirmation, each conversation becomes a private thread (or forum post) in a
+staff channel; staff answer with `/reply` / `/areply` or the thread buttons,
+keep internal `/note`s, and `/close` (optionally on a delay). Closed tickets are
+logged with a `.txt` transcript. Includes blocks, saved snippets, a per-user
+ticket limit, relayed edits, and retention-based cleanup. **Needs Postgres.**
+
+---
+
 ## 🧰 Server management
 
 Ambient helpers, each self-disabling until configured:
@@ -179,8 +261,8 @@ the most questions:
   HID, debounce…), the bot offers the matching tag via a single button, so
   askers self-serve before a helper repeats a canned answer. Each trigger lives
   next to its tag in `tags.ts`. Per-user cooldown; toggle with `TAG_SUGGEST_ENABLED`.
-  **Only fires for members with no server role** — helpers, knowledgeable members,
-  and any other role-holder are never shown suggestions.
+  **Staff and members holding a recognised role** (`SUGGEST_IMMUNE_ROLE_IDS`:
+  helpers, Trusted, Knowledgeable…) are never shown suggestions.
 - **Unformatted-code nudge** — detects code pasted as plain text and offers the
   `codeblock` tag, the single most-repeated ask. Toggle `CODE_FORMAT_SUGGEST_ENABLED`.
   Subject to the same role exemption as keyword suggestions.
@@ -221,11 +303,14 @@ the most questions:
 ```
 src/
 ├── index.ts                 # client bootstrap (intents, presence, login)
-├── commands/                # slash commands (about, ping, tag, say, solved, openposts)
-├── listeners/               # gateway events (ready, messages, members, invites…)
-├── interaction-handlers/    # button handlers (spam console, role-select, tag buttons)
+├── commands/                # slash commands (tags, help posts, moderation, /automod, modmail)
+├── listeners/               # gateway events (messages, members, invites, logs, automod, modmail DMs…)
+├── interaction-handlers/    # buttons & modals (spam/rule consoles, join raid, modmail, role-select, tags)
 └── utils/
-    ├── automod/             # spam detection: tracker, flood, crosspost, phash, blocklist, console, incidents
+    ├── automod/             # spam detection (image, flood, crosspost, join raid) + rules/ (text rules)
+    ├── moderation/          # moderation commands: actions, escalation, hierarchy, purge, records
+    ├── modlog/              # message and member logs
+    ├── modmail/             # modmail service, DM flow, transcripts, snippets, blocks, hooks
     ├── config.ts            # env-driven configuration
     ├── db.ts                # optional Prisma (pg driver adapter) with in-memory fallback
     ├── tags.ts              # tag content + schema

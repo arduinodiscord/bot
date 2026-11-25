@@ -5,7 +5,7 @@ import {
   type Message,
   type ThreadChannel,
 } from 'discord.js';
-import { SERVER_ID, helpChannelIds } from './config';
+import { config } from './config';
 import { SOLVED_PREFIX } from './solveThread';
 
 export interface OpenHelpPost {
@@ -53,9 +53,9 @@ export function estimateLastActivity(
 export async function fetchOpenHelpPosts(
   client: Client
 ): Promise<OpenHelpPost[]> {
-  if (helpChannelIds.length === 0) return [];
+  if (config.helpChannelIds.length === 0) return [];
 
-  const guild = await client.guilds.fetch(SERVER_ID).catch(() => null);
+  const guild = await client.guilds.fetch(config.serverId).catch(() => null);
   if (!guild) return [];
 
   const active = await guild.channels.fetchActiveThreads().catch(() => null);
@@ -63,7 +63,7 @@ export async function fetchOpenHelpPosts(
 
   const posts: OpenHelpPost[] = [];
   for (const thread of active.threads.values()) {
-    if (!thread.parentId || !helpChannelIds.includes(thread.parentId))
+    if (!thread.parentId || !config.helpChannelIds.includes(thread.parentId))
       continue;
     if (thread.type === ChannelType.PrivateThread) continue;
     if (thread.archived || isSolved(thread)) continue;

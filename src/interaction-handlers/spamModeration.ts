@@ -15,7 +15,7 @@ import {
 } from 'discord.js';
 import { claimIncident, restoreIncident, type Incident } from '../utils/automod/incidents';
 import { addToBlocklist, addToAllowlist, checkBlocklist, removeFromBlocklist } from '../utils/automod/blocklist';
-import { MOD_LOG_CHANNEL_ID, SERVER_ID } from '../utils/config';
+import { config } from '../utils/config';
 import { tokenizeOcr, learnKeywords } from '../utils/automod/keywords';
 import {
   banMember,
@@ -59,7 +59,7 @@ export class SpamModerationHandler extends InteractionHandler {
   }
 
   public async run(interaction: ButtonInteraction, parsed: ParsedButton) {
-    if (!interaction.guild || interaction.guildId !== SERVER_ID || interaction.channelId !== MOD_LOG_CHANNEL_ID)
+    if (!interaction.guild || interaction.guildId !== config.serverId || interaction.channelId !== config.modLogChannelId)
       return interaction.reply({ content: 'These buttons only work in the mod-log channel.', flags: MessageFlags.Ephemeral });
 
     // Each button needs the Discord permission for what it does, so a role

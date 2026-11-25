@@ -72,12 +72,152 @@ model ScamKeyword {
   updatedAt DateTime @updatedAt @db.Timestamptz(6)
 }
 
-/// Audit trail of automod-related moderation actions.
+/// Audit trail of moderation actions: automod console buttons and the
+/// moderation slash commands (/warn, /timeout, /ban, ...). A revoked warning
+/// (/delwarn) is kept and marked with revokedAt/revokedBy rather than deleted.
 model ModerationAction {
-  id          String   @id @default(uuid())
-  time        DateTime @default(now()) @db.Timestamptz(6)
-  moderatorId String   @db.VarChar
-  targetId    String   @db.VarChar
-  action      String   @db.VarChar
-  reason      String?  @db.VarChar
+  id          String    @id @default(uuid())
+  time        DateTime  @default(now()) @db.Timestamptz(6)
+  moderatorId String    @db.VarChar
+  targetId    String    @db.VarChar
+  action      String    @db.VarChar
+  reason      String?   @db.VarChar
+  revokedAt   DateTime? @db.Timestamptz(6)
+  revokedBy   String?   @db.VarChar
+
+  @@index([targetId, time])
+}
+
+/// Staff-curated automod text-rule lists (never the messages that matched them).
+/// `type` is "word" (banned word/phrase), "domain" (website denylist, subdomains
+/// included) or "invite-allow" (invite code always allowed). `matchMode` is
+/// "word" | "substring" for words, "domain" for domains, "exact" for invites.
+model AutomodFilter {
+  id        Int      @id @default(autoincrement())
+  type      String   @db.VarChar
+  value     String   @db.VarChar
+  matchMode String   @default("word") @db.VarChar
+  addedBy   String   @db.VarChar
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([type, value])
+}
+
+// --- Modmail ---
+// Members DM the bot; each conversation is a ticket with a staff thread.
+// Full transcripts are stored. Closed tickets (with their messages) are
+// deleted after MODMAIL_RETENTION_DAYS (default 365) by the retention sweep.
+
+enum ModmailTicketStatus {
+  open
+  closed
+}
+
+enum ModmailDirection {
+  user // the member, relayed from their DMs
+  staff // a staff reply delivered to the member
+  note // internal staff note (never sent to the member)
+  system // bot bookkeeping: opened, scheduled close, block, closed, ...
+}
+
+/// One modmail conversation. At most one open ticket per user is enforced by
+/// the bot (per-user lock), not the database.
+model ModmailTicket {
+  id                   String              @id @default(uuid())
+  userId               String              @db.VarChar
+  /// Staff thread (private thread or forum post) holding the conversation.
+  threadId             String              @unique @db.VarChar
+  status               ModmailTicketStatus @default(open)
+  openedAt             DateTime            @default(now()) @db.Timestamptz(6)
+  /// The user's own id when they opened it by DM; a staff id for /contact.
+  openedBy             String              @db.VarChar
+  closedAt             DateTime?           @db.Timestamptz(6)
+  closedBy             String?             @db.VarChar
+  closeReason          String?             @db.VarChar
+  /// Pending /close with a delay. Cleared when the user writes again.
+  scheduledCloseAt     DateTime?           @db.Timestamptz(6)
+  scheduledCloseBy     String?             @db.VarChar
+  scheduledCloseReason String?             @db.VarChar
+  scheduledCloseSilent Boolean             @default(false)
+  messages             ModmailMessage[]
+
+  @@index([userId, status])
+  @@index([status, scheduledCloseAt])
+  @@index([status, closedAt])
+}
+
+/// One entry of a ticket's transcript.
+model ModmailMessage {
+  id               String           @id @default(uuid())
+  ticketId         String
+  ticket           ModmailTicket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  /// DM-side message id: the member's DM (user) or the bot's DM to them (staff).
+  discordMessageId String?          @db.VarChar
+  /// The bot's message in the staff thread for this entry, if any.
+  threadMessageId  String?          @db.VarChar
+  authorId         String           @db.VarChar
+  /// Author's display name when written, so transcripts read without lookups.
+  authorName       String?          @db.VarChar
+  direction        ModmailDirection
+  /// Staff reply shown to the member as "Arduino Staff Team".
+  anonymous        Boolean          @default(false)
+  content          String           @db.Text
+  /// [{ name, url, size, contentType }] — Discord CDN links, not file bytes.
+  attachments      Json             @default("[]")
+  createdAt        DateTime         @default(now()) @db.Timestamptz(6)
+  editedAt         DateTime?        @db.Timestamptz(6)
+
+  @@index([ticketId, createdAt])
+  @@index([discordMessageId])
+}
+
+/// Users who may not open modmail tickets. Expired rows are ignored and then
+/// pruned by the retention sweep.
+model ModmailBlock {
+  userId    String    @id @db.VarChar
+  blockedBy String    @db.VarChar
+  reason    String?   @db.VarChar
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+  /// null = permanent.
+  expiresAt DateTime? @db.Timestamptz(6)
+}
+
+/// Staff-defined canned replies for /snippet (tags work as snippets too).
+model ModmailSnippet {
+  name      String   @id @db.VarChar
+  content   String   @db.Text
+  createdBy String   @db.VarChar
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+}
+
+/// Bot settings (src/utils/settings/registry.ts). Only values that differ
+/// from the registry default are stored; deleting a row restores the default.
+/// Written by `npm run settings` (and later the dashboard), which NOTIFY
+/// `bot_settings_changed` so the running bot reloads immediately.
+model Setting {
+  key       String   @id @db.VarChar
+  value     Json
+  updatedBy String   @db.VarChar
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+}
+
+enum SettingChangeSource {
+  cli
+  dashboard
+  import
+}
+
+/// Append-only history of setting changes. null old/new value = the default.
+model SettingChange {
+  id        Int                 @id @default(autoincrement())
+  key       String              @db.VarChar
+  oldValue  Json?
+  newValue  Json?
+  changedBy String              @db.VarChar
+  changedAt DateTime            @default(now()) @db.Timestamptz(6)
+  source    SettingChangeSource
+
+  @@index([key, changedAt])
+  @@index([changedAt])
 }

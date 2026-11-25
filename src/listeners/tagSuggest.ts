@@ -7,14 +7,7 @@ import {
   PermissionFlagsBits,
   type Message,
 } from 'discord.js';
-import {
-  SERVER_ID,
-  tagSuggestEnabled,
-  codeFormatSuggestEnabled,
-  askSuggestEnabled,
-  suggestIgnoreChannelIds,
-  suggestImmuneRoleIds,
-} from '../utils/config';
+import { config } from '../utils/config';
 import tags, { type Tag, type TagSuggestion } from '../utils/tags';
 import universalEmbed from '../utils/embed';
 
@@ -72,18 +65,18 @@ function looksLikeLowEffortAsk(content: string): boolean {
 
 /** Pick at most one suggestion, in priority order, honouring per-type toggles. */
 function detect(content: string): Suggestion | null {
-  if (tagSuggestEnabled) {
+  if (config.tagSuggestEnabled) {
     const match = keywordSuggestions.find((s) => s.pattern.test(content));
     if (match)
       return { tag: match.tag, prompt: match.prompt, label: 'Show the guide' };
   }
-  if (codeFormatSuggestEnabled && looksLikeUnformattedCode(content))
+  if (config.codeFormatSuggestEnabled && looksLikeUnformattedCode(content))
     return {
       tag: 'codeblock',
       prompt: 'Code is much easier to read in a code block.',
       label: 'How to format code',
     };
-  if (askSuggestEnabled && looksLikeLowEffortAsk(content))
+  if (config.askSuggestEnabled && looksLikeLowEffortAsk(content))
     return {
       tag: 'ask',
       prompt:
@@ -105,10 +98,10 @@ export class TagSuggestListener extends Listener {
   }
 
   public async run(message: Message) {
-    if (!tagSuggestEnabled && !codeFormatSuggestEnabled && !askSuggestEnabled)
+    if (!config.tagSuggestEnabled && !config.codeFormatSuggestEnabled && !config.askSuggestEnabled)
       return;
     if (!message.inGuild() || message.author.bot) return;
-    if (message.guildId !== SERVER_ID) return;
+    if (message.guildId !== config.serverId) return;
     if (message.content.length < 10) return;
 
     // Staff (Manage Messages) are exempt, matching automod's immunity.
@@ -117,21 +110,21 @@ export class TagSuggestListener extends Listener {
 
     // Members holding a recognised role (Trusted and above) don't need suggestions.
     // Self-assignable notification roles are intentionally excluded from
-    // SUGGEST_IMMUNE_ROLE_IDS so those members are still served suggestions.
+    // suggest.immuneRoleIds so those members are still served suggestions.
     if (
-      suggestImmuneRoleIds.length > 0 &&
-      suggestImmuneRoleIds.some((id) => message.member?.roles.cache.has(id))
+      config.suggestImmuneRoleIds.length > 0 &&
+      config.suggestImmuneRoleIds.some((id) => message.member?.roles.cache.has(id))
     )
       return;
 
     // Respect the ignore-channel list. Check both the message's channel and,
     // for threads, the parent channel so an entire forum can be suppressed.
-    if (suggestIgnoreChannelIds.length > 0) {
-      if (suggestIgnoreChannelIds.includes(message.channelId)) return;
+    if (config.suggestIgnoreChannelIds.length > 0) {
+      if (config.suggestIgnoreChannelIds.includes(message.channelId)) return;
       const parentId = message.channel.isThread()
         ? message.channel.parentId
         : null;
-      if (parentId && suggestIgnoreChannelIds.includes(parentId)) return;
+      if (parentId && config.suggestIgnoreChannelIds.includes(parentId)) return;
     }
 
     const suggestion = detect(message.content);

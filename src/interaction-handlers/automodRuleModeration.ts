@@ -1,0 +1,130 @@
+import { InteractionHandler, InteractionHandlerTypes, container } from '@sapphire/framework';
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ComponentType,
+  EmbedBuilder,
+  MessageFlags,
+  PermissionFlagsBits,
+  type ButtonComponent,
+  type ButtonInteraction,
+} from 'discord.js';
+import { config } from '../utils/config';
+import { banMember, logModerationAction, timeoutMember } from '../utils/automod/console';
+import {
+  RULE_BUTTON_PREFIX,
+  claimRuleIncident,
+  restoreRuleIncident,
+  type RuleIncident,
+} from '../utils/automod/rules/alerts';
+import { hitReason } from '../utils/automod/rules/evaluate';
+import { revokeViolation } from '../utils/automod/rules/violations';
+import { clearDuplicateUser } from '../utils/automod/rules/duplicates';
+
+const REQUIRED: Record<string, { flag: bigint; name: string }> = {
+  timeout: { flag: PermissionFlagsBits.ModerateMembers, name: 'Timeout Members' },
+  ban: { flag: PermissionFlagsBits.BanMembers, name: 'Ban Members' },
+  // Dismissing lifts the bot's timeout and removes a spam violation that
+  // counts toward the automatic kick, so it needs the same power as timing out.
+  dismiss: { flag: PermissionFlagsBits.ModerateMembers, name: 'Timeout Members' },
+};
+
+/** Buttons on text-rule alerts: Time out / Ban / Not a violation. */
+export class AutomodRuleModerationHandler extends InteractionHandler {
+  public constructor(context: InteractionHandler.LoaderContext, options: InteractionHandler.Options) {
+    super(context, { ...options, interactionHandlerType: InteractionHandlerTypes.Button });
+  }
+
+  public override parse(interaction: ButtonInteraction) {
+    if (!interaction.customId.startsWith(`${RULE_BUTTON_PREFIX}:`)) return this.none();
+    const [, action, incidentId] = interaction.customId.split(':');
+    return this.some({ action, incidentId });
+  }
+
+  public async run(interaction: ButtonInteraction, parsed: { action: string; incidentId: string }) {
+    if (!interaction.guild || interaction.guildId !== config.serverId || interaction.channelId !== config.modLogChannelId)
+      return interaction.reply({ content: 'These buttons only work in the mod-log channel.', flags: MessageFlags.Ephemeral });
+    const required = REQUIRED[parsed.action];
+    if (!required) return interaction.reply({ content: 'Unknown action.', flags: MessageFlags.Ephemeral });
+    if (!interaction.memberPermissions?.has([PermissionFlagsBits.ManageMessages, required.flag]))
+      return interaction.reply({
+        content: `You need the ${required.name} and Manage Messages permissions to use this button.`,
+        flags: MessageFlags.Ephemeral,
+      });
+
+    const incident = claimRuleIncident(parsed.incidentId);
+    if (!incident)
+      return interaction.reply({
+        content: 'This alert was already handled, or it expired (older than 24 hours, or the bot restarted). Act manually if needed.',
+        flags: MessageFlags.Ephemeral,
+      });
+
+    try {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const summary = await this.apply(interaction, parsed.action, incident);
+      await logModerationAction(interaction.user.id, incident.userId, `automod-rule-${parsed.action}`, hitReason(incident.hit));
+      await this.resolveAlert(interaction, summary);
+      return interaction.editReply({ content: summary });
+    } catch (error) {
+      container.logger.error(`Automod rules: button "${parsed.action}" on ${incident.id} failed:`, error);
+      restoreRuleIncident(incident);
+      const content = 'Something went wrong applying that action. Try again or act manually.';
+      return interaction.deferred || interaction.replied
+        ? interaction.editReply({ content }).catch(() => null)
+        : interaction.reply({ content, flags: MessageFlags.Ephemeral }).catch(() => null);
+    }
+  }
+
+  private async apply(interaction: ButtonInteraction, action: string, incident: RuleIncident): Promise<string> {
+    const guild = interaction.guild!;
+    const moderator = interaction.user;
+    switch (action) {
+      case 'timeout':
+        return (await timeoutMember(guild, incident.userId, `Automod review by ${moderator.tag}`))
+          ? 'Timed out the user.'
+          : "Could not time out the user. Check the bot's role position and permissions.";
+      case 'ban':
+        return (await banMember(guild, incident.userId, `Automod review by ${moderator.tag}`))
+          ? 'Banned the user and deleted their messages from the last 24 hours.'
+          : "Could not ban the user. Check the bot's role position and permissions.";
+      case 'dismiss': {
+        const parts = ['Marked as not a violation.'];
+        if (incident.violationId && (await revokeViolation(incident.userId, incident.violationId)))
+          parts.push('Removed the spam violation.');
+        clearDuplicateUser(incident.userId);
+        if (incident.autoTimedOut) {
+          const member = await guild.members.fetch(incident.userId).catch(() => null);
+          const lifted = await member
+            ?.timeout(null, `Automod false positive, marked by ${moderator.tag}`)
+            .then(() => true)
+            .catch(() => false);
+          parts.push(lifted ? 'Lifted the timeout.' : '**Could not** lift the timeout; remove it manually.');
+        }
+        if (incident.kicked) parts.push('The user was kicked automatically; they can rejoin with an invite.');
+        if (incident.messageId) parts.push('Deleted messages cannot be restored.');
+        if (incident.hit.rule === 'words' || incident.hit.trigger === 'denylist')
+          parts.push('If the list entry is wrong, remove it with `/automod filter remove`.');
+        return parts.join(' ');
+      }
+      default:
+        return 'Unknown action.';
+    }
+  }
+
+  private async resolveAlert(interaction: ButtonInteraction, summary: string): Promise<void> {
+    const rows = interaction.message.components
+      .filter((row) => row.type === ComponentType.ActionRow)
+      .map((row) => {
+        const rebuilt = new ActionRowBuilder<ButtonBuilder>();
+        for (const component of row.components)
+          if (component.type === ComponentType.Button)
+            rebuilt.addComponents(ButtonBuilder.from(component as ButtonComponent).setDisabled(true));
+        return rebuilt;
+      });
+    const original = interaction.message.embeds[0];
+    const embed = (original ? EmbedBuilder.from(original) : new EmbedBuilder())
+      .setColor(0x868e96)
+      .addFields({ name: 'Resolution', value: `${summary}\nActioned by <@${interaction.user.id}>`.slice(0, 1024) });
+    await interaction.message.edit({ embeds: [embed], components: rows }).catch(() => null);
+  }
+}

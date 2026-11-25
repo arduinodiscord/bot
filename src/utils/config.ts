@@ -1,296 +1,500 @@
-import 'dotenv/config';
-
-// docker-compose passes unset variables through as empty strings
-// (`FOO: ${FOO:-}`), and destructuring defaults only apply to `undefined`.
-// Treat empty as unset so every default below actually takes effect.
-for (const [key, value] of Object.entries(process.env))
-  if (value !== undefined && value.trim() === '') delete process.env[key];
-
-// TODO: zod validation would be nicer to have here
-
-// const requiredEnvironment = ['BOT_TOKEN', 'DATABASE_URL'];
-const requiredEnvironment = ['BOT_TOKEN'];
-
-const missingEnv = requiredEnvironment.filter((req) => !process.env[req]);
-
-if (missingEnv.length > 0)
-  throw new Error(
-    'Missing required environment variables: \n- ' + missingEnv.join('\n- ')
-  );
-// This should be the server and the bot commands channel id's.
-export const {
-  BOT_TOKEN = '',
-  SERVER_ID = '420594746990526466', // Arduino Official Server
-  BOT_COMMANDS_CHANNEL_ID = '451158319361556491', // Arduino Official Bot Channel
-  // Channel where automod posts spam alerts for moderators to action.
-  // Leave unset to disable the automod console entirely.
-  MOD_LOG_CHANNEL_ID = '',
-  // Optional: persistence for the spam-image blocklist. When unset the bot
-  // runs fully in-memory and the blocklist resets on restart.
-  DATABASE_URL = '',
-  // Server-management features. Each self-disables when its id is unset.
-  JOIN_LEAVE_LOG_CHANNEL_ID = '', // member join/leave + invite-source logging
-  CROSSPOST_LOG_CHANNEL_ID = '', // where auto-crosspost results are logged
-  ROLE_SELECT_MESSAGE_ID = '', // message whose buttons toggle opt-in roles
-  EVENT_NOTIFS_ROLE_ID = '', // role toggled by the "events" button
-  SERVER_UPDATE_NOTIFS_ROLE_ID = '', // role toggled by the "server_updates" button
-} = process.env;
-
 /**
- * Build identity baked into the Docker image (Dockerfile ARG -> ENV). Set by
- * the deploy step via compose build args; 'unknown' for local/dev runs.
- */
-export const BUILD_SHA = process.env.GIT_SHA ?? 'unknown';
-export const BUILD_DATE = process.env.BUILD_DATE ?? 'unknown';
-
-/** Parse a positive integer from the environment, falling back to a default. */
-const posInt = (value: string | undefined, fallback: number): number => {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
-};
-
-/** Parse the learning-mode switch: 'on' / 'off' force it, anything else is 'auto'. */
-const parseLearningMode = (value: string | undefined): 'auto' | 'on' | 'off' => {
-  const raw = (value ?? 'auto').trim().toLowerCase();
-  if (raw === 'on' || raw === 'true') return 'on';
-  if (raw === 'off' || raw === 'false') return 'off';
-  return 'auto';
-};
-
-/** Parse a comma-separated list of ids from the environment. */
-const idList = (value: string | undefined): string[] =>
-  (value ?? '')
-    .split(',')
-    .map((id) => id.trim())
-    .filter((id) => id.length > 0);
-
-/** Announcement/feed channels whose messages are auto-published (crossposted). */
-export const crosspostChannelIds = idList(process.env.CROSSPOST_CHANNEL_IDS);
-
-/**
- * Channels (and forum-channel parents) where tag/code/ask suggestions are
- * suppressed. Useful for staff channels, announcements, or any channel where
- * bot suggestions would be unwelcome. Comma-separated channel IDs.
- */
-export const suggestIgnoreChannelIds = idList(process.env.SUGGEST_IGNORE_CHANNEL_IDS);
-
-/**
- * Role IDs whose holders are never shown tag/code/ask suggestions. Set this to
- * the IDs of Trusted, Knowledgeable, Helper, and any other recognised-member
- * roles. Self-assignable notification roles and similar should NOT be listed
- * here so those members still receive suggestions as normal.
- */
-export const suggestImmuneRoleIds = idList(process.env.SUGGEST_IMMUNE_ROLE_IDS);
-
-/**
- * Role IDs allowed to use the "Request more info" message command (helpers,
- * Trusted, etc.). Staff (Manage Messages) can always use it. Unset means staff
- * only: a bot pinging someone with "how to ask" should come from a helper, not
- * from any member.
- */
-export const requestInfoRoleIds = idList(process.env.REQUEST_INFO_ROLE_IDS);
-
-/**
- * Channels treated as "help" channels. Entries may be **forum** channels (each
- * post is a thread) or **regular text** channels (threads opened inside them get
- * the same treatment): new help threads get a "Mark Solved" button and, when
- * thin, the needinfo checklist, and the stale-post sweep / `/openposts` track
- * them. The /solved command works in any thread regardless of this list.
+ * The bot's configuration, read live from the settings store.
  *
- * Reads HELP_CHANNEL_IDS (preferred) and the legacy HELP_FORUM_CHANNEL_IDS,
- * merged and de-duplicated, so existing configs keep working.
+ * Secrets and build stamps come from the environment (./env.ts). Everything
+ * else is a setting (./settings/registry.ts) stored in the database and
+ * changed with `npm run settings` (later, the dashboard). Every property below
+ * is a getter that reads the store on access, so a changed setting takes
+ * effect on the next read: read these at use time, never copy them into a
+ * module-level constant.
+ *
+ * Derived values (ms conversions, fallbacks such as member log -> join/leave
+ * log) live here so call sites keep their old shape.
  */
-export const helpChannelIds = [
-  ...new Set([
-    ...idList(process.env.HELP_CHANNEL_IDS),
-    ...idList(process.env.HELP_FORUM_CHANNEL_IDS),
-  ]),
-];
+import { getSetting } from './settings/store';
+import type { RuleAction } from './settings/registry';
 
-/** Whether the keyword -> tag auto-suggester is active (on unless "false"). */
-export const tagSuggestEnabled = process.env.TAG_SUGGEST_ENABLED !== 'false';
+export { BOT_TOKEN, DATABASE_URL, BUILD_SHA, BUILD_DATE } from './env';
+export type { RuleAction } from './settings/registry';
 
-/** Whether to nudge users who paste unformatted code toward the codeblock tag. */
-export const codeFormatSuggestEnabled =
-  process.env.CODE_FORMAT_SUGGEST_ENABLED !== 'false';
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
-/**
- * Whether to nudge "can I ask?" / "anyone here?" non-questions toward the ask
- * tag. Off unless "true": a public bot reply to a greeting is the kind of
- * intervention most likely to read as condescending.
- */
-export const askSuggestEnabled = process.env.ASK_SUGGEST_ENABLED === 'true';
+/** Ids, channels and switches that used to be top-level constants. */
+export const config = {
+  /** The server this bot runs for (Arduino Official Server by default). */
+  get serverId() {
+    return getSetting('core.serverId');
+  },
+  get botCommandsChannelId() {
+    return getSetting('core.botCommandsChannelId');
+  },
+  /** Automod console. Empty disables the automod console entirely. */
+  get modLogChannelId() {
+    return getSetting('logs.modChannelId');
+  },
+  /**
+   * Moderation-command action log. Falls back to the automod console; when
+   * neither is set, actions are only recorded in the database (if any).
+   */
+  get modActionLogChannelId() {
+    return getSetting('logs.modActionChannelId') || getSetting('logs.modChannelId');
+  },
+  /**
+   * Message edit/delete log. Empty disables message logging. Edited and
+   * deleted message text is only ever held in the in-memory message cache
+   * (bounded to 24 hours in src/index.ts) and posted here; it is never stored.
+   */
+  get messageLogChannelId() {
+    return getSetting('logs.messageChannelId');
+  },
+  /** Member-update log; falls back to the join/leave log. */
+  get memberLogChannelId() {
+    return getSetting('logs.memberChannelId') || getSetting('logs.joinLeaveChannelId');
+  },
+  /** Member join/leave + invite-source logging. */
+  get joinLeaveLogChannelId() {
+    return getSetting('logs.joinLeaveChannelId');
+  },
+  /** Where auto-crosspost results are logged. */
+  get crosspostLogChannelId() {
+    return getSetting('logs.crosspostChannelId');
+  },
+  /** Channels (or thread parents/forums) whose message edits/deletes are never logged. */
+  get logIgnoreChannelIds() {
+    return getSetting('logs.ignoreChannelIds');
+  },
+  /** Announcement/feed channels whose messages are auto-published (crossposted). */
+  get crosspostChannelIds() {
+    return getSetting('crosspost.channelIds');
+  },
+  /** Message whose buttons toggle opt-in roles. */
+  get roleSelectMessageId() {
+    return getSetting('roleSelect.messageId');
+  },
+  get eventNotifsRoleId() {
+    return getSetting('roleSelect.eventNotifsRoleId');
+  },
+  get serverUpdateNotifsRoleId() {
+    return getSetting('roleSelect.serverUpdateNotifsRoleId');
+  },
+  /** Channels (and forum parents) where tag/code/ask suggestions are suppressed. */
+  get suggestIgnoreChannelIds() {
+    return getSetting('suggest.ignoreChannelIds');
+  },
+  /** Roles whose holders are never shown tag/code/ask suggestions. */
+  get suggestImmuneRoleIds() {
+    return getSetting('suggest.immuneRoleIds');
+  },
+  /** Roles allowed to use "Request more info" besides staff. Empty = staff only. */
+  get requestInfoRoleIds() {
+    return getSetting('help.requestInfoRoleIds');
+  },
+  /**
+   * Help channels: forum channels (each post is a thread) or text channels
+   * (threads opened inside them get the same treatment).
+   */
+  get helpChannelIds() {
+    return getSetting('help.channelIds');
+  },
+  get tagSuggestEnabled() {
+    return getSetting('suggest.tagEnabled');
+  },
+  get codeFormatSuggestEnabled() {
+    return getSetting('suggest.codeFormatEnabled');
+  },
+  /** Off by default: a public bot reply to a greeting can read as condescending. */
+  get askSuggestEnabled() {
+    return getSetting('suggest.askEnabled');
+  },
+  /** Seed scam keywords for the OCR keyword signal. */
+  get seedScamKeywords() {
+    return getSetting('automod.scamKeywords');
+  },
+};
 
 /**
  * Help-channel quality-of-life knobs. The auto-needinfo and stale-post sweep
- * only do anything when `helpChannelIds` is configured.
+ * only do anything when help channels are configured.
  */
 export const helpAssistConfig = {
-  /** Auto-post the needinfo checklist when a new help post is too thin. */
-  autoNeedinfo: process.env.HELP_AUTO_NEEDINFO === 'true',
-  /**
-   * Combined character threshold (forum title + post body) below which a new
-   * help post counts as "thin" for auto-needinfo. Posts that also contain a
-   * code block, inline code, image, or URL are never considered thin regardless
-   * of length. Default 120 — conservative to minimise false positives.
-   */
-  needinfoMinChars: posInt(process.env.HELP_NEEDINFO_MIN_CHARS, 120),
-  /** Whether the stale-post nudge/auto-archive sweep runs. */
-  staleSweepEnabled: process.env.HELP_STALE_SWEEP_ENABLED !== 'false',
-  /**
-   * Idle time (ms) before an open help post gets a "still need help?" nudge.
-   * Default 72h (3 days) — helpers often take a while to reach a post.
-   */
-  staleNudgeMs: posInt(process.env.HELP_STALE_NUDGE_HOURS, 72) * 60 * 60 * 1000,
-  /**
-   * Idle time (ms) after a nudge, with no human reply, before auto-archiving.
-   * Default 168h (7 days) on top of the nudge wait, so nothing is archived from
-   * under a slow-but-active conversation.
-   */
-  staleArchiveMs: posInt(process.env.HELP_STALE_ARCHIVE_HOURS, 168) * 60 * 60 * 1000,
+  get autoNeedinfo() {
+    return getSetting('help.autoNeedinfo');
+  },
+  /** Title + body shorter than this (and without code/image/URL) counts as thin. */
+  get needinfoMinChars() {
+    return getSetting('help.needinfoMinChars');
+  },
+  get staleSweepEnabled() {
+    return getSetting('help.staleSweepEnabled');
+  },
+  /** Idle time (ms) before an open help post gets a "still need help?" nudge. */
+  get staleNudgeMs() {
+    return getSetting('help.staleNudgeHours') * HOUR_MS;
+  },
+  /** Idle time (ms) after a nudge, with no human reply, before auto-archiving. */
+  get staleArchiveMs() {
+    return getSetting('help.staleArchiveHours') * HOUR_MS;
+  },
 };
 
-/**
- * Tunables for the image-spam detector. Every value is overridable via the
- * environment so moderators can adjust thresholds without a redeploy.
- */
+/** Tunables for the image-spam, flood and cross-channel detectors. */
 export const automodConfig = {
-  /** Number of image messages from one user within `burstWindowMs` to flag a burst. */
-  burstThreshold: posInt(process.env.AUTOMOD_BURST_THRESHOLD, 3),
-  /** Sliding window (ms) for counting an image burst. */
-  burstWindowMs: posInt(process.env.AUTOMOD_BURST_WINDOW_MS, 60_000),
-  /** Distinct channels the same image must appear in to flag a fan-out. */
-  fanoutChannels: posInt(process.env.AUTOMOD_FANOUT_CHANNELS, 2),
-  /**
-   * Max Hamming distance (out of 64) for two perceptual hashes to count as the
-   * same image. Higher = more lenient/near-duplicate matching. Default 6.
-   */
-  phashThreshold: posInt(process.env.AUTOMOD_PHASH_THRESHOLD, 6),
-  /** Max concurrent pHash fetch/decode operations, to bound raid fan-out. */
-  phashMaxConcurrency: posInt(process.env.AUTOMOD_PHASH_MAX_CONCURRENCY, 3),
-  /** Sliding window (ms) for detecting cross-channel fan-out. */
-  fanoutWindowMs: posInt(process.env.AUTOMOD_FANOUT_WINDOW_MS, 120_000),
-  /** How long (ms) auto-applied/console timeouts last. Default 1 hour. */
-  timeoutMs: posInt(process.env.AUTOMOD_TIMEOUT_MS, 60 * 60 * 1000),
-  /** Minimum gap (ms) between alerts for the same user, to avoid alert spam. */
-  alertCooldownMs: posInt(process.env.AUTOMOD_ALERT_COOLDOWN_MS, 30_000),
-  /** Roles whose members are never inspected or actioned by the automod. */
-  immuneRoleIds: idList(process.env.AUTOMOD_IMMUNE_ROLE_IDS),
-  /**
-   * How long after joining (ms) a member is treated as "new", so their image
-   * posts are scrutinised harder. Default 72 hours.
-   */
-  newMemberWindowMs: posInt(process.env.AUTOMOD_NEW_MEMBER_WINDOW_MS, 72 * 60 * 60 * 1000),
-  /**
-   * Stricter burst threshold applied to new members (catches join-then-spam
-   * faster). Should be <= burstThreshold. Default 2.
-   */
-  newMemberBurstThreshold: posInt(process.env.AUTOMOD_NEW_MEMBER_BURST_THRESHOLD, 2),
+  get burstThreshold() {
+    return getSetting('automod.image.burstThreshold');
+  },
+  get burstWindowMs() {
+    return getSetting('automod.image.burstWindowMs');
+  },
+  get fanoutChannels() {
+    return getSetting('automod.image.fanoutChannels');
+  },
+  get phashThreshold() {
+    return getSetting('automod.image.phashThreshold');
+  },
+  get phashMaxConcurrency() {
+    return getSetting('automod.image.phashMaxConcurrency');
+  },
+  get fanoutWindowMs() {
+    return getSetting('automod.image.fanoutWindowMs');
+  },
+  get timeoutMs() {
+    return getSetting('automod.timeoutMs');
+  },
+  get alertCooldownMs() {
+    return getSetting('automod.alertCooldownMs');
+  },
+  get immuneRoleIds() {
+    return getSetting('automod.immuneRoleIds');
+  },
+  get newMemberWindowMs() {
+    return getSetting('automod.newMemberWindowMs');
+  },
+  get newMemberBurstThreshold() {
+    return getSetting('automod.image.newMemberBurstThreshold');
+  },
 
   // --- Text-flooding detector ---
-  /** Whether the text-flooding detector is active (on unless "false"). */
-  floodEnabled: process.env.AUTOMOD_FLOOD_ENABLED !== 'false',
-  /**
-   * Number of short messages from one user within `floodWindowMs` to flag
-   * flooding (a user fragmenting one thought across many tiny messages).
-   */
-  floodThreshold: posInt(process.env.AUTOMOD_FLOOD_THRESHOLD, 5),
-  /** Sliding window (ms) for counting flood messages. Default 15s. */
-  floodWindowMs: posInt(process.env.AUTOMOD_FLOOD_WINDOW_MS, 15_000),
-  /**
-   * A message counts toward flooding only if its trimmed content length is at
-   * most this. Longer messages are treated as normal conversation. Default 25.
-   */
-  floodMaxChars: posInt(process.env.AUTOMOD_FLOOD_MAX_CHARS, 25),
-  /**
-   * When true, the bot also times the user out automatically on a flood hit.
-   * Off by default: flooding is usually a habit, not an attack, so by default
-   * we only alert moderators and let them decide.
-   */
-  floodAutoTimeout: process.env.AUTOMOD_FLOOD_AUTO_TIMEOUT === 'true',
+  get floodEnabled() {
+    return getSetting('automod.flood.enabled');
+  },
+  get floodThreshold() {
+    return getSetting('automod.flood.threshold');
+  },
+  get floodWindowMs() {
+    return getSetting('automod.flood.windowMs');
+  },
+  get floodMaxChars() {
+    return getSetting('automod.flood.maxChars');
+  },
+  get floodAutoTimeout() {
+    return getSetting('automod.flood.autoTimeout');
+  },
 
   // --- Cross-channel question-spam detector ---
-  /** Whether the cross-channel question-spam detector is active (on unless "false"). */
-  crosspostEnabled: process.env.AUTOMOD_CROSSPOST_ENABLED !== 'false',
-  /**
-   * Distinct channels the same (or near-identical) message must span within
-   * `crosspostWindowMs` to flag a cross-channel repeat. Applies at any tenure.
-   */
-  crosspostChannels: posInt(process.env.AUTOMOD_CROSSPOST_CHANNELS, 2),
-  /**
-   * Distinct channels a *new* member must post substantive messages in within
-   * the window to flag content-agnostic "shotgunning" (they reworded enough to
-   * dodge the similarity check but are clearly asking everywhere at once).
-   */
-  crosspostSpreadChannels: posInt(process.env.AUTOMOD_CROSSPOST_SPREAD_CHANNELS, 3),
-  /** Sliding window (ms) for cross-channel detection. Default 2 minutes. */
-  crosspostWindowMs: posInt(process.env.AUTOMOD_CROSSPOST_WINDOW_MS, 120_000),
-  /**
-   * Minimum trimmed length for a message to be considered a "question" worth
-   * tracking — keeps greetings/reactions ("hi", "ok") from tripping the
-   * detector. Default 12.
-   */
-  crosspostMinChars: posInt(process.env.AUTOMOD_CROSSPOST_MIN_CHARS, 12),
-  /**
-   * Token-overlap (Jaccard) percentage at which two messages count as the
-   * "same" question. Higher = stricter. Default 80%.
-   */
-  crosspostSimilarityPct: posInt(process.env.AUTOMOD_CROSSPOST_SIMILARITY_PCT, 80),
-  /**
-   * When true, a near-identical cross-channel fan-out auto-deletes the duplicate
-   * copies (keeping the first). Off by default: like flooding, a false positive
-   * here silently removes a legit user's message, so by default we only alert
-   * moderators and let them decide from the console.
-   */
-  crosspostAutoDelete: process.env.AUTOMOD_CROSSPOST_AUTO_DELETE === 'true',
+  get crosspostEnabled() {
+    return getSetting('automod.crosspost.enabled');
+  },
+  get crosspostChannels() {
+    return getSetting('automod.crosspost.channels');
+  },
+  get crosspostSpreadChannels() {
+    return getSetting('automod.crosspost.spreadChannels');
+  },
+  get crosspostWindowMs() {
+    return getSetting('automod.crosspost.windowMs');
+  },
+  get crosspostMinChars() {
+    return getSetting('automod.crosspost.minChars');
+  },
+  get crosspostSimilarityPct() {
+    return getSetting('automod.crosspost.similarityPct');
+  },
+  get crosspostAutoDelete() {
+    return getSetting('automod.crosspost.autoDelete');
+  },
 
   // --- Cross-user cluster ---
-  clusterMinUsers: posInt(process.env.AUTOMOD_CLUSTER_MIN_USERS, 2),
-  clusterWindowMs: posInt(process.env.AUTOMOD_CLUSTER_WINDOW_MS, 120_000),
+  get clusterMinUsers() {
+    return getSetting('automod.cluster.minUsers');
+  },
+  get clusterWindowMs() {
+    return getSetting('automod.cluster.windowMs');
+  },
 
   // --- Confidence scoring thresholds (0-100) ---
-  scoreHigh: posInt(process.env.AUTOMOD_SCORE_HIGH, 50),
-  scoreMedium: posInt(process.env.AUTOMOD_SCORE_MEDIUM, 30),
-  scoreLow: posInt(process.env.AUTOMOD_SCORE_LOW, 15),
-  logLowConfidence: process.env.AUTOMOD_LOG_LOW_CONFIDENCE === 'true',
+  get scoreHigh() {
+    return getSetting('automod.score.high');
+  },
+  get scoreMedium() {
+    return getSetting('automod.score.medium');
+  },
+  get scoreLow() {
+    return getSetting('automod.score.low');
+  },
+  get logLowConfidence() {
+    return getSetting('automod.score.logLowConfidence');
+  },
 
   // --- Learning (ramp-up) mode ---
-  /**
-   * While learning mode is active, EVERY image message that produces any
-   * nonzero suspicion signal is posted to the mod log (alert-only below the
-   * auto-action thresholds) so moderators can train the blocklist and keyword
-   * corpus from a cold start. 'auto' (default) keeps it active until the
-   * blocklist holds `learningCorpusTarget` confirmed fingerprints; 'on' and
-   * 'off' force it regardless of corpus size.
-   */
-  learningMode: parseLearningMode(process.env.AUTOMOD_LEARNING_MODE),
-  /** Confirmed blocklist fingerprints at which 'auto' learning mode retires. */
-  learningCorpusTarget: posInt(process.env.AUTOMOD_LEARNING_CORPUS_TARGET, 20),
-  /**
-   * When true, learning mode posts EVERY image message — even ones with zero
-   * suspicion signals — to the mod log. Off by default: in a busy server this
-   * is a firehose, but it guarantees nothing slips past while the corpus
-   * trains. Only applies while learning mode is active.
-   */
-  learningCatchAll: process.env.AUTOMOD_LEARNING_CATCH_ALL === 'true',
+  get learningMode() {
+    return getSetting('automod.learning.mode');
+  },
+  get learningCorpusTarget() {
+    return getSetting('automod.learning.corpusTarget');
+  },
+  get learningCatchAll() {
+    return getSetting('automod.learning.catchAll');
+  },
 
   // --- OCR ---
-  ocrEnabled: process.env.OCR_ENABLED !== 'false',
-  ocrTimeoutMs: posInt(process.env.AUTOMOD_OCR_TIMEOUT_MS, 5000),
-  ocrMaxConcurrency: posInt(process.env.AUTOMOD_OCR_MAX_CONCURRENCY, 2),
-  ocrImageWidth: posInt(process.env.AUTOMOD_OCR_IMAGE_WIDTH, 640),
+  get ocrEnabled() {
+    return getSetting('automod.ocr.enabled');
+  },
+  get ocrTimeoutMs() {
+    return getSetting('automod.ocr.timeoutMs');
+  },
+  get ocrMaxConcurrency() {
+    return getSetting('automod.ocr.maxConcurrency');
+  },
+  get ocrImageWidth() {
+    return getSetting('automod.ocr.imageWidth');
+  },
 };
 
-const DEFAULT_SCAM_KEYWORDS = [
-  'crypto', 'airdrop', 'withdraw', 'withdrawal', 'giveaway', 'free', 'gift',
-  'nitro', 'elon', 'musk', 'mrbeast', 'beast games', 'claim', 'wallet',
-  // 'eth' is deliberately absent: it is printed on Ethernet boards and
-  // modules (e.g. WT32-ETH01) that members post photos of.
-  'bonus', 'promo', 'reward', 'bitcoin', 'ethereum', 'usdt',
-];
+// --- Moderation commands ---
 
-/** Seed scam keywords; AUTOMOD_SCAM_KEYWORDS (comma-separated) replaces them. */
-export const seedScamKeywords = (() => {
-  const override = idList(process.env.AUTOMOD_SCAM_KEYWORDS).map((k) => k.toLowerCase());
-  return override.length > 0 ? override : DEFAULT_SCAM_KEYWORDS;
-})();
+/**
+ * Warn escalation: when a user's active (non-revoked) warnings within the
+ * window reach `threshold`, /warn also times them out. 0 = off. Needs a
+ * database (warnings are counted there).
+ */
+export const warnEscalationConfig = {
+  get threshold() {
+    return getSetting('moderation.warnTimeoutThreshold');
+  },
+  /** Timeout length, as a duration string (10m, 1h, 1d). Parsed by the command. */
+  get duration() {
+    return getSetting('moderation.warnTimeoutDuration');
+  },
+  get windowDays() {
+    return getSetting('moderation.warnTimeoutWindowDays');
+  },
+};
+
+// --- Join-raid ---
+
+/** Join-raid detection. Alerts go to the mod log; unset that (or disable) to turn it off. */
+export const joinRaidConfig = {
+  get enabled() {
+    return getSetting('raid.enabled');
+  },
+  get joinThreshold() {
+    return getSetting('raid.joinThreshold');
+  },
+  get windowMs() {
+    return getSetting('raid.joinWindowMs');
+  },
+  get youngThreshold() {
+    return getSetting('raid.youngThreshold');
+  },
+  get youngAccountMs() {
+    return getSetting('raid.youngAccountDays') * DAY_MS;
+  },
+  get waveQuietMs() {
+    return getSetting('raid.waveQuietMs');
+  },
+  /** New-account gate: younger accounts are flagged in the join log. Null = off. */
+  get minAccountAgeMs(): number | null {
+    const days = getSetting('raid.minAccountAgeDays');
+    return days > 0 ? days * DAY_MS : null;
+  },
+  /** 'kick' also kicks gated accounts; 'alert' only flags them. */
+  get minAccountAgeAction() {
+    return getSetting('raid.minAccountAgeAction');
+  },
+};
+
+// --- Automod rules (YAGPDB replacement) ---
+
+/** Rule ids of the text automod. `spam` is the composite YAGPDB "Spam" rule. */
+export type AutomodRuleId = 'spam' | 'softblock' | 'words' | 'mentions' | 'caps' | 'emoji' | 'newlines';
+
+export interface AutomodRuleConfig {
+  readonly enabled: boolean;
+  readonly actions: Set<RuleAction>;
+}
+
+const ruleView = (id: AutomodRuleId): AutomodRuleConfig => ({
+  get enabled() {
+    return getSetting(`automod.rules.${id}.enabled`);
+  },
+  get actions() {
+    return new Set(getSetting(`automod.rules.${id}.actions`));
+  },
+});
+
+/**
+ * Text automod rules, replacing YAGPDB's automod. Defaults reproduce the
+ * server's YAGPDB setup: the composite "Spam" rule deletes, records a "spam"
+ * violation, DMs and times the user out for 3h and alerts moderators; three
+ * spam violations within 48h kick. "Soft Block" silently deletes heading-only
+ * messages. The extras YAGPDB didn't have (mentions, caps, emoji, newlines)
+ * only delete with a short self-deleting notice. Banned words are supported
+ * but the list is empty by default.
+ */
+export const automodRulesConfig = {
+  /** Master switch for the text rules (they also need the mod log channel). */
+  get enabled() {
+    return getSetting('automod.rules.enabled');
+  },
+  /** Channels (or thread parents) the text rules never act in. */
+  get ignoreChannelIds() {
+    return getSetting('automod.rules.ignoreChannelIds');
+  },
+
+  rules: {
+    spam: ruleView('spam'),
+    softblock: ruleView('softblock'),
+    words: ruleView('words'),
+    mentions: ruleView('mentions'),
+    caps: ruleView('caps'),
+    emoji: ruleView('emoji'),
+    newlines: ruleView('newlines'),
+  } satisfies Record<AutomodRuleId, AutomodRuleConfig>,
+
+  /** Which triggers of the composite Spam rule are active. */
+  spamTriggers: {
+    /** Discord's own AutoMod fired (any rule). */
+    get native() {
+      return getSetting('automod.rules.spam.triggers.native');
+    },
+    /** Lookalike Discord/Steam domains and the downloaded phishing list. */
+    get phishing() {
+      return getSetting('automod.rules.spam.triggers.phishing');
+    },
+    /** Invites to other servers. */
+    get invites() {
+      return getSetting('automod.rules.spam.triggers.invites');
+    },
+    /** An invite in a joining member's username / display name. */
+    get joinName() {
+      return getSetting('automod.rules.spam.triggers.joinName');
+    },
+    /** The same message repeated in one channel. */
+    get duplicates() {
+      return getSetting('automod.rules.spam.triggers.duplicates');
+    },
+    /** Masked links whose text shows a different domain than they open. */
+    get maskedLinks() {
+      return getSetting('automod.rules.spam.triggers.maskedLinks');
+    },
+    /** Staff-managed website denylist. */
+    get denylist() {
+      return getSetting('automod.rules.spam.triggers.denylist');
+    },
+  },
+
+  /** Spam timeout length. Default 180 minutes (the YAGPDB setting). */
+  get spamTimeoutMs() {
+    return getSetting('automod.rules.spam.timeoutMinutes') * 60_000;
+  },
+  /** Spam violations within the window that trigger a kick. 0 disables. */
+  get spamKickThreshold() {
+    return getSetting('automod.rules.spam.kickThreshold');
+  },
+  /** Window for counting spam violations. Default 48h. */
+  get spamKickWindowMs() {
+    return getSetting('automod.rules.spam.kickWindowMinutes') * 60_000;
+  },
+
+  /** Identical messages (same channel) within the window that count as spam. */
+  get duplicateThreshold() {
+    return getSetting('automod.rules.spam.duplicateThreshold');
+  },
+  get duplicateWindowMs() {
+    return getSetting('automod.rules.spam.duplicateWindowMs');
+  },
+
+  /** Invite codes always allowed (besides invites that resolve to this server). */
+  get inviteAllowCodes() {
+    return getSetting('automod.rules.spam.inviteAllowCodes');
+  },
+  /** Optional public phishing-domain list to download. Empty = off. */
+  get phishingListUrl() {
+    return getSetting('automod.rules.spam.phishingListUrl');
+  },
+  get phishingListRefreshMs() {
+    return getSetting('automod.rules.spam.phishingListRefreshHours') * HOUR_MS;
+  },
+
+  get mentionThreshold() {
+    return getSetting('automod.rules.mentions.threshold');
+  },
+  get capsMinLetters() {
+    return getSetting('automod.rules.caps.minLetters');
+  },
+  get capsPct() {
+    return getSetting('automod.rules.caps.pct');
+  },
+  get emojiThreshold() {
+    return getSetting('automod.rules.emoji.threshold');
+  },
+  get lineThreshold() {
+    return getSetting('automod.rules.newlines.lineThreshold');
+  },
+  get blankLineThreshold() {
+    return getSetting('automod.rules.newlines.blankLineThreshold');
+  },
+  /** How long the in-channel notice stays before deleting itself. */
+  get noticeMs() {
+    return getSetting('automod.rules.noticeSeconds') * 1000;
+  },
+
+  /** Seed lists, merged with the staff-managed lists from the database. */
+  get seedBannedWords() {
+    return getSetting('automod.rules.words.bannedWords');
+  },
+  get seedBlockedDomains() {
+    return getSetting('automod.rules.spam.blockedDomains');
+  },
+};
+
+// --- Modmail ---
+// Members DM the bot; each conversation becomes a ticket thread that staff
+// answer with /reply, /areply, /snippet and close with /close. Self-disables
+// unless modmail.channelId is set AND a database is connected.
+
+export const modmailConfig = {
+  /** Private staff channel where ticket threads are created (text or forum). */
+  get channelId() {
+    return getSetting('modmail.channelId');
+  },
+  /** Where closed tickets are logged with a .txt transcript. Optional. */
+  get logChannelId() {
+    return getSetting('modmail.logChannelId');
+  },
+  /** Role pinged when a new ticket opens. Optional. */
+  get pingRoleId() {
+    return getSetting('modmail.pingRoleId');
+  },
+  /** Roles allowed to use modmail besides members with Moderate Members. */
+  get staffRoleIds() {
+    return getSetting('modmail.staffRoleIds');
+  },
+  /** Closed tickets (and their transcripts) are deleted after this many days. */
+  get retentionDays() {
+    return getSetting('modmail.retentionDays');
+  },
+  /** Tickets one user may open within the window below. 0 = unlimited. */
+  get ticketLimit() {
+    return getSetting('modmail.ticketLimit');
+  },
+  get ticketLimitWindowMs() {
+    return getSetting('modmail.ticketLimitHours') * HOUR_MS;
+  },
+  /** How long the "Send this to the staff?" confirmation stays clickable. */
+  get confirmTimeoutMs() {
+    return getSetting('modmail.confirmSeconds') * 1000;
+  },
+};

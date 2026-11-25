@@ -1,0 +1,790 @@
+import { container } from '@sapphire/framework';
+import {
+  AttachmentBuilder,
+  ChannelType,
+  DiscordAPIError,
+  RESTJSONErrorCodes,
+  ThreadAutoArchiveDuration,
+  type APIEmbed,
+  type Client,
+  type ForumChannel,
+  type Guild,
+  type TextChannel,
+  type ThreadChannel,
+} from 'discord.js';
+import type { PrismaClient } from '@prisma/client';
+import { config, modmailConfig } from '../config';
+import { getPrisma } from '../db';
+import { clip } from '../moderation/embeds';
+import { postModActionLog } from '../moderation/actions';
+import { logModerationAction } from '../automod/console';
+import { fetchHistory } from '../moderation/store';
+import { isBlockActive, type BlockRecord } from './blocks';
+import {
+  COLORS,
+  closeSummaryEmbed,
+  closedDmEmbed,
+  noteEmbed,
+  scheduledCloseDmEmbed,
+  staffReplyDmEmbed,
+  staffReplyThreadEmbed,
+  systemEmbed,
+  ticketButtons,
+  userEditThreadEmbed,
+  userInfoCardEmbed,
+  userMessageThreadEmbed,
+  type UserInfo,
+} from './embeds';
+import { modmailHooks } from './hooks';
+import { KeyedLock } from './keyedLock';
+import { PendingOpens } from './pending';
+import { ticketRateLimit } from './rateLimit';
+import type { RenderedTagSnippet } from './snippets';
+import { closeIsDue, scheduleClose, userMessageCancelsClose } from './state';
+import * as store from './store';
+import { countByDirection, formatTranscript, transcriptFileName } from './transcript';
+import type {
+  IncomingUserMessage,
+  MessageRecord,
+  StaffIdentity,
+  StoredAttachment,
+  TicketRecord,
+} from './types';
+
+/**
+ * The modmail core: open, relay, reply, note, close, block. Every function
+ * takes plain ids/identities (never an interaction), so the slash commands,
+ * buttons and a future dashboard API can all drive the same code. Discord is
+ * only touched to mirror the conversation into the staff thread and the
+ * member's DMs; the database is the source of truth.
+ */
+
+/** Held "Send this to the staff?" prompts (see pending.ts). */
+export const pendingOpens = new PendingOpens();
+
+/** Serialises opening per member, so racing DMs can't open two tickets. */
+const userLocks = new KeyedLock();
+
+/** Files above this are linked instead of re-uploaded (bot upload limit is 10 MiB). */
+const MAX_FORWARD_BYTES = 8 * 1024 * 1024;
+const MAX_FORWARD_FILES = 10;
+
+const log = () => container.logger;
+
+/** Whether modmail.channelId is set (the database is checked separately). */
+export const modmailConfigured = (): boolean => !!modmailConfig.channelId;
+
+/** The database when modmail can run, else null. Modmail is off without both. */
+export function modmailDb(): PrismaClient | null {
+  return modmailConfigured() ? getPrisma() : null;
+}
+
+export class ModmailError extends Error {}
+
+function requireDb(): PrismaClient {
+  const prisma = modmailDb();
+  if (!prisma) throw new ModmailError('Modmail is not available (no database connection or modmail.channelId unset).');
+  return prisma;
+}
+
+// --- Discord helpers ---
+
+async function homeGuild(client: Client): Promise<Guild | null> {
+  return client.guilds.cache.get(config.serverId) ?? (await client.guilds.fetch(config.serverId).catch(() => null));
+}
+
+const isUnknownChannel = (error: unknown) =>
+  error instanceof DiscordAPIError &&
+  (error.code === RESTJSONErrorCodes.UnknownChannel || error.status === 404);
+
+/**
+ * The ticket's staff thread, unarchived so it can take new messages.
+ * Returns 'missing' when the thread was deleted.
+ */
+export async function fetchTicketThread(
+  client: Client,
+  ticket: Pick<TicketRecord, 'threadId' | 'status'>
+): Promise<ThreadChannel | 'missing' | null> {
+  let channel;
+  try {
+    channel = await client.channels.fetch(ticket.threadId);
+  } catch (error) {
+    if (isUnknownChannel(error)) return 'missing';
+    log().warn(`Modmail: fetching thread ${ticket.threadId} failed:`, error);
+    return null;
+  }
+  if (!channel?.isThread()) return 'missing';
+  // Discord archives idle threads after a week; an open ticket must accept messages.
+  if (ticket.status === 'open' && channel.archived)
+    await channel.setArchived(false, 'Modmail: new activity').catch((error) =>
+      log().warn(`Modmail: unarchiving thread ${channel.id} failed:`, error)
+    );
+  return channel;
+}
+
+/** Files that can be re-uploaded (size-capped), as discord.js file inputs. */
+function forwardableFiles(attachments: readonly StoredAttachment[]) {
+  return attachments
+    .filter((a) => a.size <= MAX_FORWARD_BYTES)
+    .slice(0, MAX_FORWARD_FILES)
+    .map((a) => ({ attachment: a.url, name: a.name }));
+}
+
+/** Send to the thread, retrying without files if the re-upload fails. */
+async function sendToThread(
+  thread: ThreadChannel,
+  embed: APIEmbed,
+  attachments: readonly StoredAttachment[] = []
+): Promise<string | null> {
+  const files = forwardableFiles(attachments);
+  try {
+    const sent = await thread.send({ embeds: [embed], files, allowedMentions: { parse: [] } });
+    return sent.id;
+  } catch (error) {
+    if (files.length === 0) {
+      log().warn(`Modmail: posting to thread ${thread.id} failed:`, error);
+      return null;
+    }
+    const sent = await thread
+      .send({ embeds: [embed], allowedMentions: { parse: [] } })
+      .catch((retryError) => {
+        log().warn(`Modmail: posting to thread ${thread.id} failed:`, retryError);
+        return null;
+      });
+    return sent?.id ?? null;
+  }
+}
+
+/** Record and post a bookkeeping line; never throws. */
+async function systemLine(
+  client: Client,
+  ticket: TicketRecord,
+  text: string,
+  options: { thread?: ThreadChannel | null; color?: number } = {}
+): Promise<void> {
+  const prisma = getPrisma();
+  try {
+    const thread = options.thread ?? (await fetchTicketThread(client, ticket));
+    const threadMessageId =
+      thread && thread !== 'missing' ? await sendToThread(thread, systemEmbed(text, options.color)) : null;
+    if (prisma) {
+      const message = await store.addMessage(prisma, {
+        ticketId: ticket.id,
+        direction: 'system',
+        authorId: client.user?.id ?? 'system',
+        authorName: 'system',
+        content: text,
+        threadMessageId,
+      });
+      void modmailHooks.emit('message', { ticket, message });
+    }
+  } catch (error) {
+    log().warn(`Modmail: recording a system line on ticket ${ticket.id} failed:`, error);
+  }
+}
+
+// --- Blocks & limits ---
+
+/** The member's active block, if any. An expired block is removed on sight. */
+export async function activeBlock(userId: string, now = Date.now()): Promise<BlockRecord | null> {
+  const prisma = requireDb();
+  const block = await store.findBlock(prisma, userId);
+  if (!block) return null;
+  if (isBlockActive(block, now)) return block;
+  await store.deleteBlock(prisma, userId).catch(() => undefined);
+  return null;
+}
+
+/** Whether the member may open another ticket right now. */
+export async function checkTicketLimit(
+  userId: string,
+  now = Date.now()
+): Promise<{ ok: true } | { ok: false; retryAt: Date }> {
+  const prisma = requireDb();
+  const { ticketLimit, ticketLimitWindowMs } = modmailConfig;
+  if (ticketLimit <= 0) return { ok: true };
+  const times = await store.recentUserOpenedTimes(prisma, userId, new Date(now - ticketLimitWindowMs));
+  return ticketRateLimit(times, now, { max: ticketLimit, windowMs: ticketLimitWindowMs });
+}
+
+// --- Opening ---
+
+export function getOpenTicket(userId: string): Promise<TicketRecord | null> {
+  return store.findOpenTicketByUser(requireDb(), userId);
+}
+
+export function getTicketByThread(threadId: string): Promise<TicketRecord | null> {
+  return store.findTicketByThread(requireDb(), threadId);
+}
+
+/** Gather what the info card shows about the member. */
+async function gatherUserInfo(
+  client: Client,
+  guild: Guild,
+  userId: string,
+  openedByStaffId: string | null
+): Promise<UserInfo> {
+  const prisma = requireDb();
+  const user = await client.users.fetch(userId);
+  const member = await guild.members.fetch(userId).catch(() => null);
+  const roleIds = member
+    ? [...member.roles.cache.values()]
+        .filter((role) => role.id !== guild.id)
+        .sort((a, b) => b.position - a.position)
+        .map((role) => role.id)
+    : [];
+  const [priorTickets, moderation] = await Promise.all([
+    store.countPriorTickets(prisma, userId).catch(() => 0),
+    fetchHistory(prisma, userId)
+      .then((h) => ({ total: h.total, activeWarnings: h.activeWarnings }))
+      .catch(() => null),
+  ]);
+  return {
+    userId,
+    tag: user.tag,
+    avatarUrl: user.displayAvatarURL(),
+    accountCreatedAt: user.createdAt,
+    joinedAt: member?.joinedAt ?? null,
+    roleIds,
+    priorTickets,
+    moderation,
+    openedByStaffId,
+  };
+}
+
+/** Create the staff thread (private thread or forum post) with the info card. */
+async function createTicketThread(
+  client: Client,
+  info: UserInfo,
+  username: string
+): Promise<ThreadChannel> {
+  const parent = await client.channels.fetch(modmailConfig.channelId).catch(() => null);
+  const name = `${clip(username, 80)}-${info.userId.slice(-4)}`;
+  // Ping only for tickets the member opened; staff opening one already know.
+  const ping =
+    modmailConfig.pingRoleId && !info.openedByStaffId ? `<@&${modmailConfig.pingRoleId}>` : undefined;
+  const firstMessage = {
+    ...(ping ? { content: ping } : {}),
+    embeds: [userInfoCardEmbed(info)],
+    components: [ticketButtons()],
+    allowedMentions: { roles: modmailConfig.pingRoleId ? [modmailConfig.pingRoleId] : [] },
+  };
+  const reason = `Modmail ticket for ${info.userId}`;
+
+  if (parent?.type === ChannelType.GuildForum) {
+    const forum = parent as ForumChannel;
+    const openTag = forum.availableTags.find((t) => t.name.toLowerCase() === 'open');
+    return forum.threads.create({
+      name,
+      autoArchiveDuration: ThreadAutoArchiveDuration.OneWeek,
+      message: firstMessage,
+      ...(openTag ? { appliedTags: [openTag.id] } : {}),
+      reason,
+    });
+  }
+  if (parent?.type !== ChannelType.GuildText)
+    throw new ModmailError(`modmail.channelId ${modmailConfig.channelId} is not a text or forum channel I can see.`);
+  const thread = await (parent as TextChannel).threads.create({
+    name,
+    type: ChannelType.PrivateThread,
+    invitable: false,
+    autoArchiveDuration: ThreadAutoArchiveDuration.OneWeek,
+    reason,
+  });
+  try {
+    await thread.send(firstMessage);
+  } catch (error) {
+    await thread.delete('Modmail: setting up the ticket failed').catch(() => undefined);
+    throw error;
+  }
+  return thread;
+}
+
+/**
+ * Close a ticket whose thread was deleted, so the member can open a new one.
+ * Recorded as closed by the bot.
+ */
+async function retireOrphan(client: Client, ticket: TicketRecord): Promise<void> {
+  const prisma = requireDb();
+  const closed = await store.markClosed(prisma, ticket.id, {
+    closedBy: client.user?.id ?? 'system',
+    reason: 'Ticket thread was deleted',
+    at: new Date(),
+  });
+  if (closed) void modmailHooks.emit('ticketClosed', { ticket: closed, scheduled: false });
+}
+
+/**
+ * Open a ticket for `userId`, or return their existing open one. `openedBy`
+ * is the member themself (DM) or a staff id (/contact). Serialised per user.
+ */
+export function openTicket(
+  client: Client,
+  input: { userId: string; openedBy: string }
+): Promise<{ ticket: TicketRecord; thread: ThreadChannel; created: boolean }> {
+  return userLocks.run(input.userId, async () => {
+    const prisma = requireDb();
+    const existing = await store.findOpenTicketByUser(prisma, input.userId);
+    if (existing) {
+      const thread = await fetchTicketThread(client, existing);
+      if (thread && thread !== 'missing') return { ticket: existing, thread, created: false };
+      if (thread === 'missing') await retireOrphan(client, existing);
+      else throw new ModmailError("The existing ticket's thread couldn't be reached. Try again shortly.");
+    }
+
+    const guild = await homeGuild(client);
+    if (!guild) throw new ModmailError('The bot is not in the configured server.');
+    const origin = input.openedBy === input.userId ? 'user' : 'staff';
+    const info = await gatherUserInfo(client, guild, input.userId, origin === 'staff' ? input.openedBy : null);
+    const user = await client.users.fetch(input.userId);
+    const thread = await createTicketThread(client, info, user.username);
+
+    let ticket: TicketRecord;
+    try {
+      ticket = await store.createTicket(prisma, {
+        userId: input.userId,
+        threadId: thread.id,
+        openedBy: input.openedBy,
+      });
+    } catch (error) {
+      await thread.delete('Modmail: saving the ticket failed').catch(() => undefined);
+      throw error;
+    }
+    await store
+      .addMessage(prisma, {
+        ticketId: ticket.id,
+        direction: 'system',
+        authorId: input.openedBy,
+        authorName: 'system',
+        content: origin === 'user' ? 'Ticket opened by the user (DM).' : `Ticket opened by staff ${input.openedBy} (/contact).`,
+      })
+      .catch((error) => log().warn('Modmail: recording the open failed:', error));
+    void modmailHooks.emit('ticketOpened', { ticket, origin });
+    return { ticket, thread, created: true };
+  });
+}
+
+// --- Relay: member -> staff ---
+
+/**
+ * Post a member's DM into their ticket thread and store it. A pending
+ * scheduled close is cancelled, since the member is still talking.
+ * Returns false when the thread is gone (the caller should reopen).
+ */
+export async function relayUserMessage(
+  client: Client,
+  ticket: TicketRecord,
+  author: { id: string; displayName: string; avatarUrl: string | null },
+  message: IncomingUserMessage
+): Promise<{ ok: true; record: MessageRecord } | { ok: false; threadMissing: boolean }> {
+  const prisma = requireDb();
+  const thread = await fetchTicketThread(client, ticket);
+  if (thread === 'missing') {
+    await retireOrphan(client, ticket);
+    return { ok: false, threadMissing: true };
+  }
+  if (!thread) return { ok: false, threadMissing: false };
+
+  if (userMessageCancelsClose(ticket)) {
+    await store.setScheduledClose(prisma, ticket.id, null);
+    await systemLine(client, ticket, 'Scheduled close cancelled: the user replied.', { thread });
+  }
+
+  const threadMessageId = await sendToThread(
+    thread,
+    userMessageThreadEmbed({
+      authorName: author.displayName,
+      avatarUrl: author.avatarUrl,
+      content: message.content,
+      attachments: message.attachments,
+      stickers: message.stickers,
+    }),
+    message.attachments
+  );
+  if (!threadMessageId) return { ok: false, threadMissing: false };
+
+  const record = await store.addMessage(prisma, {
+    ticketId: ticket.id,
+    direction: 'user',
+    authorId: author.id,
+    authorName: author.displayName,
+    content: message.content,
+    attachments: message.attachments,
+    discordMessageId: message.id,
+    threadMessageId,
+  });
+  void modmailHooks.emit('message', { ticket, message: record });
+  return { ok: true, record };
+}
+
+/** A member edited a relayed DM: update the transcript and note it in the thread. */
+export async function relayUserEdit(
+  client: Client,
+  discordMessageId: string,
+  newContent: string,
+  editedAt = new Date()
+): Promise<boolean> {
+  const prisma = requireDb();
+  const entry = await store.findUserMessageByDiscordId(prisma, discordMessageId);
+  if (!entry || entry.ticket.status !== 'open' || entry.content === newContent) return false;
+  await store.updateMessageContent(prisma, entry.id, newContent, editedAt);
+  const thread = await fetchTicketThread(client, entry.ticket);
+  if (thread && thread !== 'missing')
+    await sendToThread(
+      thread,
+      userEditThreadEmbed({ authorName: entry.authorName ?? entry.authorId, before: entry.content, after: newContent })
+    );
+  return true;
+}
+
+// --- Relay: staff -> member ---
+
+export interface StaffReplyInput {
+  staff: StaffIdentity;
+  content: string;
+  anonymous: boolean;
+  /** Files to send along (e.g. /reply's attachment), by URL. */
+  attachments?: StoredAttachment[];
+  /** Send a tag instead of a text reply (from /snippet). */
+  tagSnippet?: RenderedTagSnippet;
+  /** Label for the thread record, e.g. "Snippet `rules`". */
+  label?: string;
+}
+
+/**
+ * Deliver a staff reply to the member's DMs, mirror it into the thread and
+ * store it. A failed DM is still recorded (and shown in red) so staff see it.
+ */
+export async function sendStaffReply(
+  client: Client,
+  ticket: TicketRecord,
+  input: StaffReplyInput
+): Promise<{ delivered: boolean; record: MessageRecord }> {
+  const prisma = requireDb();
+  if (ticket.status !== 'open') throw new ModmailError('This ticket is closed.');
+  const guild = await homeGuild(client);
+  const attachments = input.attachments ?? [];
+
+  const dmPayload = input.tagSnippet
+    ? {
+        ...(input.tagSnippet.content ? { content: input.tagSnippet.content } : {}),
+        embeds: input.tagSnippet.embeds,
+      }
+    : {
+        embeds: [
+          staffReplyDmEmbed({
+            staff: input.staff,
+            anonymous: input.anonymous,
+            content: input.content,
+            guildIconUrl: guild?.iconURL() ?? null,
+          }),
+        ],
+        files: forwardableFiles(attachments),
+      };
+
+  let dmMessageId: string | null = null;
+  let sentAttachments: StoredAttachment[] = attachments;
+  try {
+    const user = await client.users.fetch(ticket.userId);
+    const sent = await user.send({ ...dmPayload, allowedMentions: { parse: [] } });
+    dmMessageId = sent.id;
+    if (sent.attachments.size > 0)
+      sentAttachments = [...sent.attachments.values()].map((a) => ({
+        name: a.name,
+        url: a.url,
+        size: a.size,
+        contentType: a.contentType ?? null,
+      }));
+  } catch (error) {
+    log().info(`Modmail: DM to ${ticket.userId} failed:`, error);
+  }
+  const delivered = dmMessageId !== null;
+
+  const content = input.tagSnippet ? input.tagSnippet.text : input.content;
+  const thread = await fetchTicketThread(client, ticket);
+  const threadMessageId =
+    thread && thread !== 'missing'
+      ? await sendToThread(
+          thread,
+          staffReplyThreadEmbed({
+            staff: input.staff,
+            anonymous: input.anonymous,
+            content,
+            attachments: sentAttachments,
+            delivered,
+            label: input.label,
+          })
+        )
+      : null;
+
+  const record = await store.addMessage(prisma, {
+    ticketId: ticket.id,
+    direction: 'staff',
+    authorId: input.staff.id,
+    authorName: input.staff.displayName,
+    anonymous: input.anonymous,
+    content: delivered ? content : `[NOT DELIVERED] ${content}`,
+    attachments: sentAttachments,
+    discordMessageId: dmMessageId,
+    threadMessageId,
+  });
+  void modmailHooks.emit('message', { ticket, message: record });
+  return { delivered, record };
+}
+
+/** An internal note: posted to the thread and stored, never sent to the member. */
+export async function addNote(
+  client: Client,
+  ticket: TicketRecord,
+  staff: StaffIdentity,
+  content: string
+): Promise<MessageRecord> {
+  const prisma = requireDb();
+  const thread = await fetchTicketThread(client, ticket);
+  const threadMessageId =
+    thread && thread !== 'missing' ? await sendToThread(thread, noteEmbed(staff, content)) : null;
+  const record = await store.addMessage(prisma, {
+    ticketId: ticket.id,
+    direction: 'note',
+    authorId: staff.id,
+    authorName: staff.displayName,
+    content,
+    threadMessageId,
+  });
+  void modmailHooks.emit('message', { ticket, message: record });
+  return record;
+}
+
+// --- Closing ---
+
+export interface CloseInput {
+  closedBy: StaffIdentity;
+  reason: string | null;
+  /** Don't DM the member about the close. */
+  silent: boolean;
+  /** Set by the scheduled-close sweep. */
+  scheduled?: boolean;
+}
+
+/**
+ * Schedule a close `delayMs` from now. The member is told (unless silent)
+ * and any message from them cancels it. Survives restarts (stored in the DB).
+ */
+export async function scheduleTicketClose(
+  client: Client,
+  ticket: TicketRecord,
+  input: CloseInput & { delayMs: number },
+  now = Date.now()
+): Promise<{ ok: true; at: Date } | { ok: false; reason: string }> {
+  const prisma = requireDb();
+  const decision = scheduleClose(ticket, now, input.delayMs);
+  if (!decision.ok) return decision;
+  const at = decision.value;
+  const saved = await store.setScheduledClose(prisma, ticket.id, {
+    at,
+    by: input.closedBy.id,
+    reason: input.reason,
+    silent: input.silent,
+  });
+  if (!saved) return { ok: false, reason: 'This ticket is already closed.' };
+  await systemLine(
+    client,
+    ticket,
+    `<@${input.closedBy.id}> scheduled this ticket to close <t:${Math.floor(at.getTime() / 1000)}:R>${input.silent ? ' (silently)' : ''}.` +
+      (input.reason ? ` Reason: ${clip(input.reason, 500)}` : '') +
+      ' A reply from the user cancels it.'
+  );
+  if (!input.silent)
+    await client.users
+      .fetch(ticket.userId)
+      .then((user) => user.send({ embeds: [scheduledCloseDmEmbed(at, now)] }))
+      .catch(() => undefined);
+  return { ok: true, at };
+}
+
+/** Cancel a pending scheduled close (staff request). */
+export async function cancelTicketClose(
+  client: Client,
+  ticket: TicketRecord,
+  by: StaffIdentity
+): Promise<boolean> {
+  const prisma = requireDb();
+  if (!ticket.scheduledCloseAt) return false;
+  const cleared = await store.setScheduledClose(prisma, ticket.id, null);
+  if (cleared) await systemLine(client, ticket, `<@${by.id}> cancelled the scheduled close.`);
+  return cleared;
+}
+
+/** Post the transcript and summary to the log channel. Returns whether it posted. */
+async function postTranscript(client: Client, ticket: TicketRecord, scheduled: boolean): Promise<boolean> {
+  if (!modmailConfig.logChannelId) return false;
+  const prisma = requireDb();
+  try {
+    const [messages, user, channel] = await Promise.all([
+      store.listMessages(prisma, ticket.id),
+      client.users.fetch(ticket.userId).catch(() => null),
+      client.channels.fetch(modmailConfig.logChannelId).catch(() => null),
+    ]);
+    if (!channel?.isSendable()) {
+      log().warn(`Modmail: log channel ${modmailConfig.logChannelId} is not a sendable channel.`);
+      return false;
+    }
+    const userTag = user?.tag ?? ticket.userId;
+    const text = formatTranscript(ticket, messages, userTag);
+    await channel.send({
+      embeds: [closeSummaryEmbed({ ticket, userTag, counts: countByDirection(messages), scheduled })],
+      files: [new AttachmentBuilder(Buffer.from(text, 'utf8'), { name: transcriptFileName(ticket) })],
+      allowedMentions: { parse: [] },
+    });
+    return true;
+  } catch (error) {
+    log().error(`Modmail: posting the transcript of ticket ${ticket.id} failed:`, error);
+    return false;
+  }
+}
+
+/**
+ * Close a ticket now: mark it closed (only once, even if two closers race),
+ * tell the member (unless silent), lock and archive the thread, and post the
+ * transcript to the log channel.
+ */
+export async function closeTicket(
+  client: Client,
+  ticketId: string,
+  input: CloseInput
+): Promise<
+  | { ok: true; ticket: TicketRecord; dmDelivered: boolean | null; logged: boolean }
+  | { ok: false; reason: string }
+> {
+  const prisma = requireDb();
+  const closed = await store.markClosed(prisma, ticketId, {
+    closedBy: input.closedBy.id,
+    reason: input.reason,
+    at: new Date(),
+  });
+  if (!closed) return { ok: false, reason: 'This ticket is already closed.' };
+
+  let dmDelivered: boolean | null = null;
+  if (!input.silent)
+    dmDelivered = await client.users
+      .fetch(closed.userId)
+      .then((user) => user.send({ embeds: [closedDmEmbed(input.reason)] }))
+      .then(() => true)
+      .catch(() => false);
+
+  // Treat it as open for the fetch so an idle-archived thread is reopened to take the final note.
+  const thread = await fetchTicketThread(client, { threadId: closed.threadId, status: 'open' });
+  const summary =
+    `Ticket closed by <@${input.closedBy.id}>${input.scheduled ? ' (scheduled)' : ''}.` +
+    (input.reason ? ` Reason: ${clip(input.reason, 500)}` : '') +
+    (input.silent ? ' The user was not notified.' : dmDelivered ? ' The user was notified.' : " The user couldn't be notified (DMs closed).");
+  await systemLine(client, closed, summary, { thread: thread === 'missing' ? null : thread });
+
+  if (thread && thread !== 'missing') {
+    if (thread.parent?.type === ChannelType.GuildForum) {
+      const forum = thread.parent as ForumChannel;
+      const openTag = forum.availableTags.find((t) => t.name.toLowerCase() === 'open');
+      const closedTag = forum.availableTags.find((t) => t.name.toLowerCase() === 'closed');
+      if (openTag || closedTag) {
+        const tags = thread.appliedTags.filter((id) => id !== openTag?.id);
+        if (closedTag && !tags.includes(closedTag.id)) tags.push(closedTag.id);
+        await thread.setAppliedTags(tags.slice(0, 5)).catch(() => undefined);
+      }
+    }
+    await thread.setLocked(true, 'Modmail ticket closed').catch((error) =>
+      log().warn(`Modmail: locking thread ${thread.id} failed:`, error)
+    );
+    await thread.setArchived(true, 'Modmail ticket closed').catch((error) =>
+      log().warn(`Modmail: archiving thread ${thread.id} failed:`, error)
+    );
+  }
+
+  const logged = await postTranscript(client, closed, input.scheduled ?? false);
+  void modmailHooks.emit('ticketClosed', { ticket: closed, scheduled: input.scheduled ?? false });
+  return { ok: true, ticket: closed, dmDelivered, logged };
+}
+
+/** One pass of the scheduled-close sweep. */
+export async function runScheduledCloses(client: Client, now = Date.now()): Promise<number> {
+  const prisma = modmailDb();
+  if (!prisma) return 0;
+  const due = await store.dueScheduledCloses(prisma, new Date(now));
+  let closed = 0;
+  for (const ticket of due) {
+    if (!closeIsDue(ticket, now)) continue;
+    const by = ticket.scheduledCloseBy ?? client.user?.id ?? 'system';
+    const staffName = await client.users
+      .fetch(by)
+      .then((u) => u.displayName)
+      .catch(() => by);
+    const result = await closeTicket(client, ticket.id, {
+      closedBy: { id: by, displayName: staffName },
+      reason: ticket.scheduledCloseReason,
+      silent: ticket.scheduledCloseSilent,
+      scheduled: true,
+    }).catch((error) => {
+      log().error(`Modmail: scheduled close of ticket ${ticket.id} failed:`, error);
+      return null;
+    });
+    if (result?.ok) closed++;
+  }
+  return closed;
+}
+
+// --- Blocks ---
+
+/** Block a member from modmail. Their open ticket (if any) gets a note. */
+export async function blockUser(
+  client: Client,
+  input: { userId: string; by: StaffIdentity; reason: string | null; expiresAt: Date | null }
+): Promise<BlockRecord> {
+  const prisma = requireDb();
+  const block = await store.upsertBlock(prisma, {
+    userId: input.userId,
+    blockedBy: input.by.id,
+    reason: input.reason,
+    expiresAt: input.expiresAt,
+  });
+  pendingOpens.take(input.userId);
+  await recordBlockAction(client, 'modmail-block', input.userId, input.by.id, input.reason, input.expiresAt);
+  const open = await store.findOpenTicketByUser(prisma, input.userId);
+  if (open)
+    await systemLine(
+      client,
+      open,
+      `<@${input.by.id}> blocked this user from modmail ${input.expiresAt ? `until <t:${Math.floor(input.expiresAt.getTime() / 1000)}:f>` : 'permanently'}.` +
+        (input.reason ? ` Reason: ${clip(input.reason, 500)}` : '') +
+        ' Their new messages will not be relayed.',
+      { color: COLORS.failed }
+    );
+  return block;
+}
+
+/** Put a modmail block/unblock in the member's moderation history and the mod-action log. */
+async function recordBlockAction(
+  client: Client,
+  action: 'modmail-block' | 'modmail-unblock',
+  userId: string,
+  moderatorId: string,
+  reason: string | null,
+  expiresAt: Date | null
+): Promise<void> {
+  const until = expiresAt ? `until ${expiresAt.toISOString()}` : action === 'modmail-block' ? 'permanent' : '';
+  const stored = [reason, until].filter(Boolean).join(' — ');
+  const recordId = await logModerationAction(moderatorId, userId, action, stored);
+  await postModActionLog(client, { action, moderatorId, targetId: userId, reason, recordId });
+}
+
+/** Lift a block. Returns false when the member wasn't blocked. */
+export async function unblockUser(
+  client: Client,
+  input: { userId: string; by: StaffIdentity }
+): Promise<boolean> {
+  const prisma = requireDb();
+  const removed = await store.deleteBlock(prisma, input.userId);
+  if (!removed) return false;
+  await recordBlockAction(client, 'modmail-unblock', input.userId, input.by.id, null, null);
+  const open = await store.findOpenTicketByUser(prisma, input.userId);
+  if (open) await systemLine(client, open, `<@${input.by.id}> unblocked this user.`);
+  return true;
+}

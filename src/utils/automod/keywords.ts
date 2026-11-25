@@ -1,5 +1,5 @@
 import { container } from '@sapphire/framework';
-import { seedScamKeywords } from '../config';
+import { config } from '../config';
 import { getPrisma } from '../db';
 
 /**
@@ -55,14 +55,14 @@ export function tokenizeOcr(text: string): string[] {
 
 /** Built-in seed keywords present in the text (a subset of matchKeywords). */
 export function matchSeedKeywords(text: string): string[] {
-  const seeds = new Set(seedScamKeywords);
+  const seeds = new Set(config.seedScamKeywords);
   return matchKeywords(text).filter((k) => seeds.has(k));
 }
 
 /** Distinct scam keywords (seed + active learned) present in the text. */
 export function matchKeywords(text: string): string[] {
   const tokens = new Set(tokenizeOcr(text));
-  const active = new Set<string>([...seedScamKeywords, ...activeLearned()]);
+  const active = new Set<string>([...config.seedScamKeywords, ...activeLearned()]);
   const hits = new Set<string>();
   for (const kw of active) {
     if (kw.includes(' ')) { if (text.toLowerCase().includes(kw)) hits.add(kw); }
@@ -77,7 +77,7 @@ export function matchKeywords(text: string): string[] {
  */
 export async function learnKeywords(tokens: string[], addedBy: string): Promise<void> {
   const distinct = [...new Set(tokens)].filter(
-    (t) => t.length >= 4 && !STOP.has(t) && !seedScamKeywords.includes(t)
+    (t) => t.length >= 4 && !STOP.has(t) && !config.seedScamKeywords.includes(t)
   );
   for (const t of distinct) learned.set(t, (learned.get(t) ?? 0) + 1);
   const prisma = getPrisma();

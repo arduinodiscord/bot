@@ -6,13 +6,8 @@ import {
   type Guild,
   type GuildBasedChannel,
 } from 'discord.js';
-import {
-  BOT_COMMANDS_CHANNEL_ID,
-  MOD_LOG_CHANNEL_ID,
-  SERVER_ID,
-  helpAssistConfig,
-  helpChannelIds,
-} from './config';
+import { config, helpAssistConfig } from './config';
+import { onSettingChange } from './settings/store';
 
 const P = PermissionFlagsBits;
 
@@ -21,6 +16,8 @@ const GUILD_PERMISSIONS: Array<[string, bigint]> = [
   ['ManageMessages (automod delete)', P.ManageMessages],
   ['ModerateMembers (automod timeout)', P.ModerateMembers],
   ['BanMembers (automod ban)', P.BanMembers],
+  ['KickMembers (spam-violation kick, join-raid kick)', P.KickMembers],
+  ['ManageGuild (Discord AutoMod events, raid verification level, invite lookup)', P.ManageGuild],
 ];
 
 const SEND_PERMISSIONS: Array<[string, bigint]> = [
@@ -50,11 +47,11 @@ export function staleTimingProblems(nudgeMs: number, archiveMs: number): string[
   const problems: string[] = [];
   if (nudgeHours >= MAX_THREAD_IDLE_HOURS)
     problems.push(
-      `HELP_STALE_NUDGE_HOURS=${nudgeHours} is not below ${MAX_THREAD_IDLE_HOURS}: Discord archives idle threads after 7 days, so posts will never be nudged`
+      `help.staleNudgeHours=${nudgeHours} is not below ${MAX_THREAD_IDLE_HOURS}: Discord archives idle threads after 7 days, so posts will never be nudged`
     );
   if (archiveHours > MAX_THREAD_IDLE_HOURS)
     problems.push(
-      `HELP_STALE_ARCHIVE_HOURS=${archiveHours} is over ${MAX_THREAD_IDLE_HOURS}: Discord archives idle threads after 7 days, so this wait never finishes`
+      `help.staleArchiveHours=${archiveHours} is over ${MAX_THREAD_IDLE_HOURS}: Discord archives idle threads after 7 days, so this wait never finishes`
     );
   return problems;
 }
@@ -82,10 +79,10 @@ export async function runStartupCheck(client: Client<true>): Promise<number> {
   const { logger } = container;
   const problems: string[] = [];
 
-  const guild = await client.guilds.fetch(SERVER_ID).catch(() => null);
+  const guild = await client.guilds.fetch(config.serverId).catch(() => null);
   if (!guild) {
     logger.error(
-      `Startup check: bot is not in SERVER_ID=${SERVER_ID}. Automod, tags, suggestions and help features will do NOTHING. Guilds the bot is in: ${
+      `Startup check: bot is not in core.serverId=${config.serverId}. Automod, tags, suggestions and help features will do NOTHING. Guilds the bot is in: ${
         client.guilds.cache.map((g) => `${g.name} (${g.id})`).join(', ') || 'none'
       }`
     );
@@ -108,11 +105,11 @@ export async function runStartupCheck(client: Client<true>): Promise<number> {
       problems.push(`${label} #${channel.name}: missing ${gaps.join(', ')}`);
   };
 
-  await checkChannel('BOT_COMMANDS_CHANNEL_ID', BOT_COMMANDS_CHANNEL_ID, SEND_PERMISSIONS);
+  await checkChannel('core.botCommandsChannelId', config.botCommandsChannelId, SEND_PERMISSIONS);
 
-  if (MOD_LOG_CHANNEL_ID) {
+  if (config.modLogChannelId) {
     // Alerts attach a copy of the offending image (the original gets deleted).
-    await checkChannel('MOD_LOG_CHANNEL_ID', MOD_LOG_CHANNEL_ID, [
+    await checkChannel('logs.modChannelId', config.modLogChannelId, [
       ...SEND_PERMISSIONS,
       ['AttachFiles (alert evidence image)', P.AttachFiles],
     ]);
@@ -127,19 +124,31 @@ export async function runStartupCheck(client: Client<true>): Promise<number> {
       );
   }
 
-  for (const id of helpChannelIds) {
+  // Log channels (each optional). Skip ones that alias the mod log, already checked.
+  if (config.modActionLogChannelId && config.modActionLogChannelId !== config.modLogChannelId)
+    await checkChannel('logs.modActionChannelId', config.modActionLogChannelId, SEND_PERMISSIONS);
+  if (config.messageLogChannelId)
+    // Bulk deletes are logged as a .txt transcript.
+    await checkChannel('logs.messageChannelId', config.messageLogChannelId, [
+      ...SEND_PERMISSIONS,
+      ['AttachFiles (bulk-delete transcript)', P.AttachFiles],
+    ]);
+  if (config.memberLogChannelId)
+    await checkChannel('logs.memberChannelId', config.memberLogChannelId, SEND_PERMISSIONS);
+
+  for (const id of config.helpChannelIds) {
     const channel = await guild.channels.fetch(id).catch(() => null);
     if (!channel) {
-      problems.push(`HELP_CHANNEL_IDS entry ${id} not found`);
+      problems.push(`help.channelIds entry ${id} not found`);
       continue;
     }
     if (channel.type !== ChannelType.GuildForum && channel.type !== ChannelType.GuildText)
-      problems.push(`HELP_CHANNEL_IDS entry #${channel.name} is not a forum or text channel`);
+      problems.push(`help.channelIds entry #${channel.name} is not a forum or text channel`);
     const gaps = missing(channel, guild, HELP_PERMISSIONS);
     if (gaps.length > 0) problems.push(`help channel #${channel.name}: missing ${gaps.join(', ')}`);
   }
 
-  if (helpChannelIds.length > 0 && helpAssistConfig.staleSweepEnabled)
+  if (config.helpChannelIds.length > 0 && helpAssistConfig.staleSweepEnabled)
     problems.push(
       ...staleTimingProblems(helpAssistConfig.staleNudgeMs, helpAssistConfig.staleArchiveMs)
     );
@@ -150,4 +159,43 @@ export async function runStartupCheck(client: Client<true>): Promise<number> {
     for (const p of problems) logger.warn(`Startup check: ${p}`);
   }
   return problems.length;
+}
+
+/** Settings the check reads: a live change to any of them re-runs it. */
+const CHECKED_SETTINGS = new Set<string>([
+  'core.serverId',
+  'core.botCommandsChannelId',
+  'logs.modChannelId',
+  'logs.modActionChannelId',
+  'logs.messageChannelId',
+  'logs.memberChannelId',
+  'logs.joinLeaveChannelId',
+  'help.channelIds',
+  'help.staleSweepEnabled',
+  'help.staleNudgeHours',
+  'help.staleArchiveHours',
+]);
+
+/** Whether a changed setting is one the startup check covers. */
+export const isCheckedSetting = (key: string): boolean => CHECKED_SETTINGS.has(key);
+
+/**
+ * Re-run the check (debounced) whenever a setting it covers changes, so a bad
+ * live change (a wrong channel id, a channel the bot can't post in) is logged
+ * as loudly as it would be at startup.
+ */
+export function watchSettingsForStartupCheck(client: Client<true>): void {
+  let pending: NodeJS.Timeout | null = null;
+  onSettingChange('*', (change) => {
+    if (!isCheckedSetting(change.key)) return;
+    if (pending) clearTimeout(pending);
+    pending = setTimeout(() => {
+      pending = null;
+      container.logger.info(`Startup check: re-running after a settings change (${change.key}).`);
+      void runStartupCheck(client).catch((error) =>
+        container.logger.error('Startup check failed to run:', error)
+      );
+    }, 2000);
+    pending.unref();
+  });
 }
