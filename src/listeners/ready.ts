@@ -3,6 +3,7 @@ import type { Client } from 'discord.js';
 import { initDatabase } from '../utils/db';
 import { blocklistSize, loadBlocklist } from '../utils/automod/blocklist';
 import { loadKeywords } from '../utils/automod/keywords';
+import { loadAutomodRules } from '../utils/automod/rules/run';
 import { learningModeActive } from '../utils/automod/learning';
 import { warmOcr } from '../utils/automod/ocr';
 import { markAutomodReady } from '../utils/automod/state';
@@ -43,6 +44,8 @@ export class ReadyListener extends Listener {
     await loadBlocklist();
     // Load learned scam keywords from the database (no-op without one).
     await loadKeywords();
+    // Text automod rules: staff lists, recent violations, optional phishing list.
+    await loadAutomodRules();
     // Only now may the image automod run (see automod/state.ts).
     markAutomodReady();
     this.logAutomodStatus();
