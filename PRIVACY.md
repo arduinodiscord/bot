@@ -54,7 +54,7 @@ Staff can block a user from opening tickets, for example after abusive messages.
 
 ## What we store
 
-We run the database ourselves. It is not shared with any third party.
+We run the database ourselves. It is not shared with any third party. The database is encrypted at rest, and so are its backups.
 
 | Data | Why | How long |
 |---|---|---|
