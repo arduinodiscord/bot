@@ -24,7 +24,9 @@ import { clearDuplicateUser } from '../utils/automod/rules/duplicates';
 const REQUIRED: Record<string, { flag: bigint; name: string }> = {
   timeout: { flag: PermissionFlagsBits.ModerateMembers, name: 'Timeout Members' },
   ban: { flag: PermissionFlagsBits.BanMembers, name: 'Ban Members' },
-  dismiss: { flag: PermissionFlagsBits.ManageMessages, name: 'Manage Messages' },
+  // Dismissing lifts the bot's timeout and removes a spam violation that
+  // counts toward the automatic kick, so it needs the same power as timing out.
+  dismiss: { flag: PermissionFlagsBits.ModerateMembers, name: 'Timeout Members' },
 };
 
 /** Buttons on text-rule alerts: Time out / Ban / Not a violation. */
