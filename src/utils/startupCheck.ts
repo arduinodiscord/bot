@@ -8,7 +8,10 @@ import {
 } from 'discord.js';
 import {
   BOT_COMMANDS_CHANNEL_ID,
+  MEMBER_LOG_CHANNEL_ID,
+  MESSAGE_LOG_CHANNEL_ID,
   MOD_LOG_CHANNEL_ID,
+  modActionLogChannelId,
   SERVER_ID,
   helpAssistConfig,
   helpChannelIds,
@@ -21,6 +24,8 @@ const GUILD_PERMISSIONS: Array<[string, bigint]> = [
   ['ManageMessages (automod delete)', P.ManageMessages],
   ['ModerateMembers (automod timeout)', P.ModerateMembers],
   ['BanMembers (automod ban)', P.BanMembers],
+  ['KickMembers (spam-violation kick, join-raid kick)', P.KickMembers],
+  ['ManageGuild (Discord AutoMod events, raid verification level, invite lookup)', P.ManageGuild],
 ];
 
 const SEND_PERMISSIONS: Array<[string, bigint]> = [
@@ -126,6 +131,18 @@ export async function runStartupCheck(client: Client<true>): Promise<number> {
         `bot's highest role (${me.roles.highest.name}) is at the bottom of the role list — it cannot time out or ban anyone with a role`
       );
   }
+
+  // Log channels (each optional). Skip ones that alias the mod log, already checked.
+  if (modActionLogChannelId && modActionLogChannelId !== MOD_LOG_CHANNEL_ID)
+    await checkChannel('MOD_ACTION_LOG_CHANNEL_ID', modActionLogChannelId, SEND_PERMISSIONS);
+  if (MESSAGE_LOG_CHANNEL_ID)
+    // Bulk deletes are logged as a .txt transcript.
+    await checkChannel('MESSAGE_LOG_CHANNEL_ID', MESSAGE_LOG_CHANNEL_ID, [
+      ...SEND_PERMISSIONS,
+      ['AttachFiles (bulk-delete transcript)', P.AttachFiles],
+    ]);
+  if (MEMBER_LOG_CHANNEL_ID)
+    await checkChannel('MEMBER_LOG_CHANNEL_ID', MEMBER_LOG_CHANNEL_ID, SEND_PERMISSIONS);
 
   for (const id of helpChannelIds) {
     const channel = await guild.channels.fetch(id).catch(() => null);
