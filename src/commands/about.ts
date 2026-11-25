@@ -33,6 +33,12 @@ export class AboutCommand extends Command {
             value: '[GitHub](https://github.com/arduinodiscord/bot)',
             inline: true
           },
+          {
+            name: 'Privacy',
+            value:
+              '[Privacy Policy](https://github.com/arduinodiscord/bot/blob/main/PRIVACY.md)',
+            inline: true
+          },
         ]),
       ],
     });
