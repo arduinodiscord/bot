@@ -216,13 +216,20 @@ export class JoinRaidHandler extends InteractionHandler {
     let kicked = 0;
     let skipped = 0;
     let gone = 0;
+    // Same rank rule as /kick: the bot never removes anyone the moderator
+    // couldn't remove themselves (members at or above their highest role).
+    const moderator = await guild.members.fetch(interaction.user.id).catch(() => null);
+    const isOwner = interaction.user.id === guild.ownerId;
     for (const join of [...wave.joins]) {
       const member = await guild.members.fetch(join.userId).catch(() => null);
       if (!member) {
         gone++;
         continue;
       }
-      if (isImmune(member) || !member.kickable) {
+      const outranksModerator =
+        !isOwner &&
+        (!moderator || member.roles.highest.comparePositionTo(moderator.roles.highest) >= 0);
+      if (isImmune(member) || !member.kickable || outranksModerator) {
         skipped++;
         continue;
       }
