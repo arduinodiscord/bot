@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Effective:** 27 September 2026
+**Effective:** 25 November 2026
 
 This policy explains what data the Arduino Discord bot (the "bot") processes and why. The bot is the custom, open-source bot for the Arduino community Discord server ([arduino.cc/discord](https://arduino.cc/discord)). It is run by that server's volunteer staff team (the "staff", "we"). It operates only in that server.
 
@@ -9,7 +9,7 @@ The bot's source code is public at [github.com/arduinodiscord/bot](https://githu
 ## Summary
 
 - The bot reads messages posted in the server in order to **stop scams and spam** and to **help people get answers**.
-- **We never store the text or images of your messages.** Messages are checked in memory and then discarded.
+- **We never store the text or images of your messages.** Messages are checked in memory and then discarded. The only exception is a short-lived in-memory copy used to log edited and deleted messages to a private staff channel, described below.
 - We store a small amount of data: fingerprints of images that moderators confirmed as scams, words taken from those scam images, a record of moderation actions, and the times members joined and left. It is kept only as long as described below.
 - We do **not** sell, share, or rent data. We do **not** use it for advertising. We do **not** use it to train AI or machine-learning models.
 
@@ -19,17 +19,21 @@ The bot's source code is public at [github.com/arduinodiscord/bot](https://githu
 
 When you post in the server, the bot reads the message text and any image attachments. It uses them to:
 
-- **Detect scams and spam.** The bot fingerprints images and compares them with images posted by other accounts and in other channels. It reads text inside images using optical character recognition (OCR), which runs locally on our server, and looks for known scam words and links. It also detects the same message being pasted across many channels and rapid message flooding.
+- **Detect scams and spam.** The bot fingerprints images and compares them with images posted by other accounts and in other channels. It reads text inside images using optical character recognition (OCR), which runs locally on our server, and looks for known scam words and links. It also detects the same message being pasted across many channels and rapid message flooding, and filters banned words, phishing links and unapproved server invites.
 - **Offer help.** It notices unformatted code or common help topics and offers a button that shows the relevant help article. It also checks whether a new help post includes enough detail.
 - **Preview linked messages** from the same server.
 
 This processing happens **in memory**. For cross-channel and cross-account comparison, recent message fingerprints and text are held in memory for a few minutes, and are then discarded. Message text and images are never written to a database or to disk.
 
+### Edit and delete logs
+
+So that moderators can review content that was changed or removed (for example a scam link edited in after posting, or a message deleted to hide abuse), the bot holds recent messages **in memory** for up to 24 hours. When a message is edited or deleted, the bot posts the earlier text, and the new text for an edit, to a private moderator channel **inside Discord**. The in-memory copy is then discarded. It is never written to a database or to disk, and it is lost whenever the bot restarts.
+
 When the bot flags something, it posts an alert to a private moderator channel **inside Discord**. The alert can include a preview of the flagged image and any text detected in it, so moderators can review it.
 
 ### Members (Server Members)
 
-The bot receives join and leave events so moderators can see new and departing members in a private staff log. These events are also used to spot raid waves of new or compromised accounts. The log can include the account's creation date and which invite was used to join.
+The bot receives join, leave and member-update events so moderators can see new and departing members in a private staff log. Join events are also used to spot raid waves, where many new or very young accounts join in a short window, and to alert moderators. The log can include the account's creation date and which invite was used to join. Nickname and role changes are logged to the same private staff channels for moderation accountability.
 
 The bot may also use your account age and the date you joined the server when judging whether a post looks like spam. Brand-new accounts are a common source of scam posts.
 
@@ -48,7 +52,7 @@ The bot's operational logs can contain user and channel IDs. They are rotated an
 
 ## What we do not do
 
-- We do not store message text, attachments, or images.
+- We do not store message text, attachments, or images in a database or on disk.
 - We do not track presence, activity, or status.
 - We do not sell, share, or rent data, and we do not use it for advertising.
 - We do not use any data to train AI or machine-learning models. OCR uses Tesseract, an open-source engine that runs locally and only reads text. Nothing is sent to external AI services.
