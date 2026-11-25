@@ -1,7 +1,8 @@
 import { Events, Listener } from '@sapphire/framework';
 import { ChannelType, PermissionFlagsBits, type Client } from 'discord.js';
-import { DATABASE_URL, SERVER_ID, modmailConfig } from '../utils/config';
+import { config, DATABASE_URL, modmailConfig } from '../utils/config';
 import { startModmailSweep } from '../utils/modmail/sweep';
+import { onSettingChange } from '../utils/settings/store';
 
 const P = PermissionFlagsBits;
 
@@ -17,20 +18,36 @@ export class ModmailReadyListener extends Listener {
 
   public async run(client: Client<true>) {
     const { logger } = this.container;
-    if (!modmailConfig.channelId) {
-      logger.info('Modmail: disabled (MODMAIL_CHANNEL_ID is not set).');
+    if (!DATABASE_URL) {
+      if (modmailConfig.channelId)
+        logger.warn(
+          'Modmail: disabled. It needs DATABASE_URL (tickets, transcripts and blocks are stored in Postgres); DMs to the bot are ignored.'
+        );
       return;
     }
-    if (!DATABASE_URL) {
-      logger.warn(
-        'Modmail: disabled. It needs DATABASE_URL (tickets, transcripts and blocks are stored in Postgres); DMs to the bot are ignored.'
-      );
+    // The sweep is a no-op while modmail is unconfigured, so it can always
+    // run: setting modmail.channelId later needs no restart.
+    startModmailSweep(client);
+    // Re-check whenever a modmail channel setting changes, so a bad live
+    // change is reported right away.
+    let pending: NodeJS.Timeout | null = null;
+    onSettingChange('modmail', (change) => {
+      if (change.key !== 'modmail.channelId' && change.key !== 'modmail.logChannelId') return;
+      if (pending) clearTimeout(pending);
+      pending = setTimeout(() => void this.report(client), 2000);
+    });
+    await this.report(client);
+  }
+
+  private async report(client: Client<true>): Promise<void> {
+    const { logger } = this.container;
+    if (!modmailConfig.channelId) {
+      logger.info('Modmail: disabled (modmail.channelId is not set).');
       return;
     }
     logger.info(
       `Modmail: enabled in channel ${modmailConfig.channelId} (active once the database connects).`
     );
-    startModmailSweep(client);
     await this.checkChannels(client).catch((error) =>
       logger.warn('Modmail: startup permission check failed to run:', error)
     );
@@ -38,14 +55,14 @@ export class ModmailReadyListener extends Listener {
 
   private async checkChannels(client: Client<true>): Promise<void> {
     const { logger } = this.container;
-    const guild = await client.guilds.fetch(SERVER_ID).catch(() => null);
+    const guild = await client.guilds.fetch(config.serverId).catch(() => null);
     if (!guild) return;
     const me = guild.members.me ?? (await guild.members.fetchMe().catch(() => null));
     if (!me) return;
 
     const channel = await guild.channels.fetch(modmailConfig.channelId).catch(() => null);
     if (!channel) {
-      logger.warn(`Modmail: MODMAIL_CHANNEL_ID ${modmailConfig.channelId} not found in ${guild.name}.`);
+      logger.warn(`Modmail: modmail.channelId ${modmailConfig.channelId} not found in ${guild.name}.`);
     } else if (channel.type !== ChannelType.GuildText && channel.type !== ChannelType.GuildForum) {
       logger.warn(`Modmail: #${channel.name} is not a text or forum channel; tickets can't be created.`);
     } else {
@@ -67,7 +84,7 @@ export class ModmailReadyListener extends Listener {
 
     if (modmailConfig.logChannelId) {
       const logChannel = await guild.channels.fetch(modmailConfig.logChannelId).catch(() => null);
-      if (!logChannel) logger.warn(`Modmail: MODMAIL_LOG_CHANNEL_ID ${modmailConfig.logChannelId} not found.`);
+      if (!logChannel) logger.warn(`Modmail: modmail.logChannelId ${modmailConfig.logChannelId} not found.`);
       else {
         const perms = logChannel.permissionsFor(me);
         const gaps = (
@@ -83,7 +100,7 @@ export class ModmailReadyListener extends Listener {
         if (gaps.length > 0) logger.warn(`Modmail: log channel #${logChannel.name} is missing ${gaps.join(', ')}.`);
       }
     } else {
-      logger.warn('Modmail: MODMAIL_LOG_CHANNEL_ID is not set; transcripts are kept in the database only.');
+      logger.warn('Modmail: modmail.logChannelId is not set; transcripts are kept in the database only.');
     }
   }
 }

@@ -190,3 +190,34 @@ model ModmailSnippet {
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @db.Timestamptz(6)
 }
+
+/// Bot settings (src/utils/settings/registry.ts). Only values that differ
+/// from the registry default are stored; deleting a row restores the default.
+/// Written by `npm run settings` (and later the dashboard), which NOTIFY
+/// `bot_settings_changed` so the running bot reloads immediately.
+model Setting {
+  key       String   @id @db.VarChar
+  value     Json
+  updatedBy String   @db.VarChar
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+}
+
+enum SettingChangeSource {
+  cli
+  dashboard
+  import
+}
+
+/// Append-only history of setting changes. null old/new value = the default.
+model SettingChange {
+  id        Int                 @id @default(autoincrement())
+  key       String              @db.VarChar
+  oldValue  Json?
+  newValue  Json?
+  changedBy String              @db.VarChar
+  changedAt DateTime            @default(now()) @db.Timestamptz(6)
+  source    SettingChangeSource
+
+  @@index([key, changedAt])
+  @@index([changedAt])
+}

@@ -8,7 +8,7 @@ import { HOME_GUILD_ONLY_MESSAGE, isHomeGuild } from '../utils/homeGuild';
 
 /**
  * Global precondition (runs before every command): refuse anything used
- * outside SERVER_ID. The refusal is sent by the commandDenied listener.
+ * outside core.serverId. The refusal is sent by the commandDenied listener.
  */
 export class HomeGuildPrecondition extends Precondition {
   public constructor(

@@ -8,11 +8,7 @@ import {
   type ButtonInteraction,
   type GuildMember,
 } from 'discord.js';
-import {
-  EVENT_NOTIFS_ROLE_ID,
-  ROLE_SELECT_MESSAGE_ID,
-  SERVER_UPDATE_NOTIFS_ROLE_ID,
-} from '../utils/config';
+import { config } from '../utils/config';
 import universalEmbed from '../utils/embed';
 import { isHomeGuild } from '../utils/homeGuild';
 
@@ -23,11 +19,11 @@ interface RoleToggle {
 
 /** Self-assignable opt-in roles, keyed by the button's custom id. */
 function roleForButton(customId: string): RoleToggle | null {
-  if (customId === 'events' && EVENT_NOTIFS_ROLE_ID)
-    return { roleId: EVENT_NOTIFS_ROLE_ID, label: 'event notification' };
-  if (customId === 'server_updates' && SERVER_UPDATE_NOTIFS_ROLE_ID)
+  if (customId === 'events' && config.eventNotifsRoleId)
+    return { roleId: config.eventNotifsRoleId, label: 'event notification' };
+  if (customId === 'server_updates' && config.serverUpdateNotifsRoleId)
     return {
-      roleId: SERVER_UPDATE_NOTIFS_ROLE_ID,
+      roleId: config.serverUpdateNotifsRoleId,
       label: 'server update notification',
     };
   return null;
@@ -35,7 +31,7 @@ function roleForButton(customId: string): RoleToggle | null {
 
 /**
  * Toggles opt-in notification roles when a member clicks a button on the
- * configured role-select message. Disabled unless ROLE_SELECT_MESSAGE_ID and
+ * configured role-select message. Disabled unless roleSelect.messageId and
  * the corresponding role id are set.
  */
 export class RoleSelectHandler extends InteractionHandler {
@@ -50,9 +46,9 @@ export class RoleSelectHandler extends InteractionHandler {
   }
 
   public override parse(interaction: ButtonInteraction) {
-    if (!ROLE_SELECT_MESSAGE_ID) return this.none();
+    if (!config.roleSelectMessageId) return this.none();
     if (!isHomeGuild(interaction.guildId)) return this.none();
-    if (interaction.message.id !== ROLE_SELECT_MESSAGE_ID) return this.none();
+    if (interaction.message.id !== config.roleSelectMessageId) return this.none();
     const toggle = roleForButton(interaction.customId);
     return toggle ? this.some(toggle) : this.none();
   }

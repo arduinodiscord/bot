@@ -123,10 +123,10 @@ export class WarnCommand extends Command {
     const parsed = parseTimeoutDuration(warnEscalationConfig.duration);
     if ('error' in parsed) {
       this.container.logger.warn(
-        `Moderation: WARN_TIMEOUT_DURATION "${warnEscalationConfig.duration}" is invalid; skipping escalation.`
+        `Moderation: moderation.warnTimeoutDuration "${warnEscalationConfig.duration}" is invalid; skipping escalation.`
       );
       return {
-        message: `They have ${count} active warnings (threshold ${threshold}), but WARN_TIMEOUT_DURATION is invalid, so no timeout was applied.`,
+        message: `They have ${count} active warnings (threshold ${threshold}), but moderation.warnTimeoutDuration is invalid, so no timeout was applied.`,
         timedOut: false,
         count,
         duration: '',

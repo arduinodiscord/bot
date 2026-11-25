@@ -13,7 +13,7 @@ import {
   type ThreadChannel,
 } from 'discord.js';
 import type { PrismaClient } from '@prisma/client';
-import { SERVER_ID, modmailConfig } from '../config';
+import { config, modmailConfig } from '../config';
 import { getPrisma } from '../db';
 import { clip } from '../moderation/embeds';
 import { postModActionLog } from '../moderation/actions';
@@ -71,7 +71,7 @@ const MAX_FORWARD_FILES = 10;
 
 const log = () => container.logger;
 
-/** Whether MODMAIL_CHANNEL_ID is set (the database is checked separately). */
+/** Whether modmail.channelId is set (the database is checked separately). */
 export const modmailConfigured = (): boolean => !!modmailConfig.channelId;
 
 /** The database when modmail can run, else null. Modmail is off without both. */
@@ -83,14 +83,14 @@ export class ModmailError extends Error {}
 
 function requireDb(): PrismaClient {
   const prisma = modmailDb();
-  if (!prisma) throw new ModmailError('Modmail is not available (no database connection or MODMAIL_CHANNEL_ID unset).');
+  if (!prisma) throw new ModmailError('Modmail is not available (no database connection or modmail.channelId unset).');
   return prisma;
 }
 
 // --- Discord helpers ---
 
 async function homeGuild(client: Client): Promise<Guild | null> {
-  return client.guilds.cache.get(SERVER_ID) ?? (await client.guilds.fetch(SERVER_ID).catch(() => null));
+  return client.guilds.cache.get(config.serverId) ?? (await client.guilds.fetch(config.serverId).catch(() => null));
 }
 
 const isUnknownChannel = (error: unknown) =>
@@ -283,7 +283,7 @@ async function createTicketThread(
     });
   }
   if (parent?.type !== ChannelType.GuildText)
-    throw new ModmailError(`MODMAIL_CHANNEL_ID ${modmailConfig.channelId} is not a text or forum channel I can see.`);
+    throw new ModmailError(`modmail.channelId ${modmailConfig.channelId} is not a text or forum channel I can see.`);
   const thread = await (parent as TextChannel).threads.create({
     name,
     type: ChannelType.PrivateThread,

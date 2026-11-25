@@ -7,7 +7,7 @@ import type {
   ReadonlyCollection,
   Snowflake,
 } from 'discord.js';
-import { MESSAGE_LOG_CHANNEL_ID } from '../utils/config';
+import { config } from '../utils/config';
 import {
   buildBulkDeleteEmbed,
   buildBulkTranscript,
@@ -33,7 +33,7 @@ export class MessageDeleteBulkLogListener extends Listener {
       | ReadonlyCollection<Snowflake, Message | PartialMessage>,
     channel: GuildTextBasedChannel
   ) {
-    if (!MESSAGE_LOG_CHANNEL_ID) return;
+    if (!config.messageLogChannelId) return;
     const first = messages.first();
     if (!first) return;
     // Channel-level rules (guild, ignored channels) checked once with no author.
@@ -55,7 +55,7 @@ export class MessageDeleteBulkLogListener extends Listener {
 
     const label = `#${channel.name} (${channel.id})`;
     const transcript = buildBulkTranscript(label, cached);
-    await sendToLogChannel(MESSAGE_LOG_CHANNEL_ID, {
+    await sendToLogChannel(config.messageLogChannelId, {
       embeds: [
         buildBulkDeleteEmbed({
           channelId: channel.id,

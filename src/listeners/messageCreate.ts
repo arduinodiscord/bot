@@ -1,6 +1,6 @@
 import { Events, Listener, container } from '@sapphire/framework';
 import { PermissionFlagsBits, type GuildMember, type Message } from 'discord.js';
-import { SERVER_ID, MOD_LOG_CHANNEL_ID, automodConfig } from '../utils/config';
+import { config, automodConfig } from '../utils/config';
 import { imageSignatures, isRaidShaped, messageText } from '../utils/automod/signature';
 import { imageFingerprints, fetchEvidence, type ImageFingerprint } from '../utils/automod/phash';
 import { ocrMessage } from '../utils/automod/ocr';
@@ -52,9 +52,9 @@ export class MessageCreateListener extends Listener {
 
   public async run(message: Message) {
     if (!message.inGuild() || message.author.bot) return;
-    if (message.guildId !== SERVER_ID) return;
+    if (message.guildId !== config.serverId) return;
     // Without a console channel there is nowhere to surface alerts.
-    if (!MOD_LOG_CHANNEL_ID) return;
+    if (!config.modLogChannelId) return;
     if (message.member && this.isImmune(message.member)) return;
 
     // Text-flooding and cross-channel question spam run independently of the
@@ -190,7 +190,7 @@ export class MessageCreateListener extends Listener {
         // A real detection died at the gate — say so, or "why didn't this
         // alert?" requires a code audit.
         container.logger.info(
-          `Automod: suppressed low-confidence image alert for ${message.author.id} (score ${score}; signals: ${signalSummary}). Set AUTOMOD_LOG_LOW_CONFIDENCE=true to post these.`
+          `Automod: suppressed low-confidence image alert for ${message.author.id} (score ${score}; signals: ${signalSummary}). Set automod.score.logLowConfidence=true to post these.`
         );
         return;
       }
@@ -462,11 +462,11 @@ export class MessageCreateListener extends Listener {
     evidence?: { image?: Buffer; previewUrl?: string }
   ): Promise<void> {
     const channel = await container.client.channels
-      .fetch(MOD_LOG_CHANNEL_ID)
+      .fetch(config.modLogChannelId)
       .catch(() => null);
     if (!channel || !channel.isSendable()) {
       container.logger.warn(
-        `Automod: MOD_LOG_CHANNEL_ID ${MOD_LOG_CHANNEL_ID} is not a sendable channel; cannot post alert.`
+        `Automod: logs.modChannelId ${config.modLogChannelId} is not a sendable channel; cannot post alert.`
       );
       return;
     }

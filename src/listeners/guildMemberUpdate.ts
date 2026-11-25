@@ -1,6 +1,6 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { GuildMember, PartialGuildMember } from 'discord.js';
-import { MEMBER_LOG_CHANNEL_ID } from '../utils/config';
+import { config } from '../utils/config';
 import { isHomeGuild } from '../utils/homeGuild';
 import { buildMemberUpdateEmbed, diffMember, type MemberSnapshot } from '../utils/modlog/memberLog';
 import { authorOf, sendToLogChannel } from '../utils/modlog/discord';
@@ -12,8 +12,8 @@ const snapshot = (member: GuildMember): MemberSnapshot => ({
 });
 
 /**
- * Log nickname, role and timeout changes to MEMBER_LOG_CHANNEL_ID (falls back
- * to JOIN_LEAVE_LOG_CHANNEL_ID). When the old member was not cached only an
+ * Log nickname, role and timeout changes to logs.memberChannelId (falls back
+ * to logs.joinLeaveChannelId). When the old member was not cached only an
  * active timeout can be reported.
  */
 export class GuildMemberUpdateLogListener extends Listener {
@@ -22,7 +22,7 @@ export class GuildMemberUpdateLogListener extends Listener {
   }
 
   public async run(oldMember: GuildMember | PartialGuildMember, newMember: GuildMember) {
-    if (!MEMBER_LOG_CHANNEL_ID || !isHomeGuild(newMember.guild.id)) return;
+    if (!config.memberLogChannelId || !isHomeGuild(newMember.guild.id)) return;
     if (newMember.user.bot) return;
 
     const before = oldMember.partial ? null : snapshot(oldMember);
@@ -31,7 +31,7 @@ export class GuildMemberUpdateLogListener extends Listener {
 
     const user = authorOf(newMember.user);
     if (!user) return;
-    await sendToLogChannel(MEMBER_LOG_CHANNEL_ID, {
+    await sendToLogChannel(config.memberLogChannelId, {
       embeds: [buildMemberUpdateEmbed(user, changes, before === null)],
     });
   }

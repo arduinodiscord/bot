@@ -9,16 +9,10 @@ import { warmOcr } from '../utils/automod/ocr';
 import { markAutomodReady } from '../utils/automod/state';
 import { seedInviteCache } from '../utils/inviteCache';
 import { startStaleHelpSweep } from '../utils/staleHelpSweep';
-import { runStartupCheck } from '../utils/startupCheck';
+import { runStartupCheck, watchSettingsForStartupCheck } from '../utils/startupCheck';
+import { onSettingChange } from '../utils/settings/store';
 import { startRetentionSweep } from '../utils/retention';
-import {
-  BUILD_DATE,
-  BUILD_SHA,
-  JOIN_LEAVE_LOG_CHANNEL_ID,
-  MOD_LOG_CHANNEL_ID,
-  SERVER_ID,
-  automodConfig,
-} from '../utils/config';
+import { config, BUILD_DATE, BUILD_SHA, automodConfig } from '../utils/config';
 
 export class ReadyListener extends Listener {
   public constructor(context: Listener.Context, options: Listener.Options) {
@@ -55,13 +49,30 @@ export class ReadyListener extends Listener {
     await this.fillInviteCache(client);
     // Begin nudging/auto-archiving stale help posts (no-op unless configured).
     startStaleHelpSweep(client);
+    this.watchSettings(client);
+  }
+
+  /** React to live settings changes that need more than a fresh read. */
+  private watchSettings(client: Client<true>): void {
+    // A bad channel id or missing permission shows up in the logs right away.
+    watchSettingsForStartupCheck(client);
+    onSettingChange('logs.modChannelId', () => this.logAutomodStatus());
+    onSettingChange('automod.learning', () => this.logAutomodStatus());
+    // Join logging switched on: seed the invite cache so sources are attributed.
+    onSettingChange('logs.joinLeaveChannelId', (change) => {
+      if (!change.oldValue && change.newValue) void this.fillInviteCache(client);
+    });
+    // A newly enabled OCR warms its worker off the message path.
+    onSettingChange('automod.ocr.enabled', (change) => {
+      if (change.newValue) void warmOcr();
+    });
   }
 
   /** Surface automod state at startup so a silent misconfiguration is visible. */
   private logAutomodStatus(): void {
-    if (!MOD_LOG_CHANNEL_ID) {
+    if (!config.modLogChannelId) {
       this.container.logger.warn(
-        'Automod: MOD_LOG_CHANNEL_ID is not set — ALL spam detection is disabled and no alerts will be posted.'
+        'Automod: logs.modChannelId is not set — ALL spam detection is disabled and no alerts will be posted.'
       );
       return;
     }
@@ -82,8 +93,8 @@ export class ReadyListener extends Listener {
   private async fillInviteCache(client: Client<true>): Promise<void> {
     // Only needed when join logging is enabled; fetching invites requires the
     // Manage Server permission, so failures are non-fatal.
-    if (!JOIN_LEAVE_LOG_CHANNEL_ID) return;
-    const guild = await client.guilds.fetch(SERVER_ID).catch(() => null);
+    if (!config.joinLeaveLogChannelId) return;
+    const guild = await client.guilds.fetch(config.serverId).catch(() => null);
     if (!guild) return;
     try {
       const invites = await guild.invites.fetch();

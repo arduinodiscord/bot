@@ -1,39 +1,63 @@
 #!/usr/bin/env node
-// Creates the channels every feature needs in a TEST server and writes their
-// ids into .env, so a dev copy of the bot can be run with everything enabled.
+// Creates the channels every feature needs in a TEST server and stores their
+// ids as settings (the same store `npm run settings` edits), so a dev copy of
+// the bot can be run with everything enabled. A running bot picks them up live.
 //
-// Usage (needs BOT_TOKEN and SERVER_ID in .env; the bot must be in that server
-// with Administrator):
-//   node scripts/setup-test-server.mjs
+// Usage (needs BOT_TOKEN and DATABASE_URL in .env, migrations applied, and a
+// build: `npm run build`; the bot must be in the server with Administrator):
+//   node scripts/setup-test-server.mjs --server <test server id>
+// Without --server it uses the stored core.serverId setting.
 //
-// Safe to re-run: channels are found by name and reused, and only the keys
-// below are rewritten in .env. Refuses to run against the Arduino server.
-import { readFileSync, writeFileSync } from 'node:fs';
+// Safe to re-run: channels are found by name and reused, and only the
+// settings below are written. Refuses to run against the Arduino server.
 import 'dotenv/config';
+import { userInfo } from 'node:os';
 import { ChannelType, Client, GatewayIntentBits, PermissionFlagsBits } from 'discord.js';
+import pg from 'pg';
 
 const ARDUINO_SERVER_ID = '420594746990526466';
-const { BOT_TOKEN, SERVER_ID } = process.env;
-if (!BOT_TOKEN || !SERVER_ID) {
-  console.error('Set BOT_TOKEN and SERVER_ID (the test server) in .env first.');
+
+const { PgSettingsRepo } = await import('../dist/src/utils/settings/repo.js').catch(() => {
+  console.error('Run `npm run build` first (this script uses the compiled settings store).');
+  process.exit(2);
+});
+const { validateEntry } = await import('../dist/src/utils/settings/values.js');
+
+const { BOT_TOKEN, DATABASE_URL } = process.env;
+if (!BOT_TOKEN || !DATABASE_URL) {
+  console.error('Set BOT_TOKEN and DATABASE_URL in .env first.');
+  process.exit(2);
+}
+
+const db = new pg.Client({ connectionString: DATABASE_URL });
+await db.connect();
+const repo = new PgSettingsRepo(db);
+
+const flag = process.argv.indexOf('--server');
+const stored = (await repo.load()).find((row) => row.key === 'core.serverId')?.value;
+const SERVER_ID = flag >= 0 ? process.argv[flag + 1] : stored;
+if (!SERVER_ID) {
+  console.error('Pass --server <test server id> (or set core.serverId with `npm run settings -- set core.serverId <id>`).');
+  await db.end();
   process.exit(2);
 }
 if (SERVER_ID === ARDUINO_SERVER_ID) {
-  console.error('SERVER_ID is the real Arduino server. This script is for a test server only.');
+  console.error('That is the real Arduino server. This script is for a test server only.');
+  await db.end();
   process.exit(2);
 }
 
-/** [env key, channel name, type, staff-only] */
+/** [setting key, channel name, type, staff-only] */
 const CHANNELS = [
-  ['MOD_LOG_CHANNEL_ID', 'automod-log', ChannelType.GuildText, true],
-  ['MOD_ACTION_LOG_CHANNEL_ID', 'mod-actions', ChannelType.GuildText, true],
-  ['MESSAGE_LOG_CHANNEL_ID', 'message-log', ChannelType.GuildText, true],
-  ['MEMBER_LOG_CHANNEL_ID', 'member-log', ChannelType.GuildText, true],
-  ['JOIN_LEAVE_LOG_CHANNEL_ID', 'join-leave', ChannelType.GuildText, true],
-  ['MODMAIL_CHANNEL_ID', 'modmail', ChannelType.GuildText, true],
-  ['MODMAIL_LOG_CHANNEL_ID', 'modmail-log', ChannelType.GuildText, true],
-  ['BOT_COMMANDS_CHANNEL_ID', 'bot-commands', ChannelType.GuildText, false],
-  ['HELP_CHANNEL_IDS', 'help', ChannelType.GuildForum, false],
+  ['logs.modChannelId', 'automod-log', ChannelType.GuildText, true],
+  ['logs.modActionChannelId', 'mod-actions', ChannelType.GuildText, true],
+  ['logs.messageChannelId', 'message-log', ChannelType.GuildText, true],
+  ['logs.memberChannelId', 'member-log', ChannelType.GuildText, true],
+  ['logs.joinLeaveChannelId', 'join-leave', ChannelType.GuildText, true],
+  ['modmail.channelId', 'modmail', ChannelType.GuildText, true],
+  ['modmail.logChannelId', 'modmail-log', ChannelType.GuildText, true],
+  ['core.botCommandsChannelId', 'bot-commands', ChannelType.GuildText, false],
+  ['help.channelIds', 'help', ChannelType.GuildForum, false],
   [null, 'general', ChannelType.GuildText, false],
   [null, 'off-topic', ChannelType.GuildText, false],
 ];
@@ -49,7 +73,7 @@ try {
     find('bot-test', ChannelType.GuildCategory) ??
     (await guild.channels.create({ name: 'bot-test', type: ChannelType.GuildCategory }));
 
-  const ids = {};
+  const settings = { 'core.serverId': SERVER_ID };
   for (const [key, name, type, staffOnly] of CHANNELS) {
     let channel = find(name, type);
     if (!channel) {
@@ -67,19 +91,18 @@ try {
       });
       console.log(`created #${name}`);
     } else console.log(`reusing #${name}`);
-    if (key) ids[key] = channel.id;
+    if (key) settings[key] = key === 'help.channelIds' ? [channel.id] : channel.id;
   }
 
-  // Rewrite only our keys in .env; everything else (including the token) is left as is.
-  const path = '.env';
-  let env = readFileSync(path, 'utf8');
-  for (const [key, value] of Object.entries(ids)) {
-    const line = `${key}=${value}`;
-    const re = new RegExp(`^#?\\s*${key}=.*$`, 'm');
-    env = re.test(env) ? env.replace(re, line) : `${env.trimEnd()}\n${line}\n`;
-  }
-  writeFileSync(path, env);
-  console.log(`\nWrote ${Object.keys(ids).length} channel ids to .env.`);
+  // Validate everything, then write in one transaction (the running bot is notified).
+  const changes = Object.entries(settings).map(([key, value]) => {
+    const result = validateEntry(key, value);
+    if (!result.ok) throw new Error(`${key}: ${result.error}`);
+    return { key, value: result.value };
+  });
+  const applied = await repo.apply(changes, `cli:${userInfo().username} (setup-test-server)`, 'cli');
+  console.log(`\nStored ${changes.length} settings (${applied.length} changed). Check with: npm run settings -- list (a changed core.serverId needs a bot restart)`);
 } finally {
   await client.destroy();
+  await db.end();
 }

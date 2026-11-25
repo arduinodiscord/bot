@@ -5,6 +5,7 @@
  * fetches get real generated PNGs); OCR is off.
  */
 import '../test/simEnv';
+import { setSettingsForTests } from '../utils/settings/store';
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { PermissionFlagsBits, type Message, type ButtonInteraction } from 'discord.js';
@@ -17,7 +18,6 @@ import { __resetGlobalIndex } from '../utils/automod/globalIndex';
 import { __resetBlocklist, addToBlocklist } from '../utils/automod/blocklist';
 import { __resetIncidents } from '../utils/automod/incidents';
 import { __resetKeywords } from '../utils/automod/keywords';
-import { automodConfig } from '../utils/config';
 import { perceptualHashes, __resetPhash } from '../utils/automod/phash';
 import { AUTO_ACTION_FIELD } from '../utils/automod/console';
 import {
@@ -71,7 +71,7 @@ beforeEach(async () => {
   __resetBlocklist();
   __resetIncidents();
   __resetKeywords();
-  automodConfig.learningMode = 'auto';
+  setSettingsForTests({ 'automod.learning.mode': 'auto' });
   resetWorld();
   raidA ??= await makeImage(11);
   raidB ??= await makeImage(12);

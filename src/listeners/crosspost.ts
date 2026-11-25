@@ -1,13 +1,13 @@
 import { Events, Listener, container } from '@sapphire/framework';
 import { EmbedBuilder, type Message } from 'discord.js';
-import { CROSSPOST_LOG_CHANNEL_ID, crosspostChannelIds } from '../utils/config';
+import { config } from '../utils/config';
 import universalEmbed from '../utils/embed';
 import { isHomeGuild } from '../utils/homeGuild';
 
 /**
  * Auto-publishes (crossposts) messages in configured announcement/feed channels
  * and logs the result, mirroring the legacy bot's behaviour. Disabled unless
- * CROSSPOST_CHANNEL_IDS is set.
+ * crosspost.channelIds is set.
  */
 export class CrosspostListener extends Listener {
   public constructor(context: Listener.Context, options: Listener.Options) {
@@ -15,9 +15,9 @@ export class CrosspostListener extends Listener {
   }
 
   public async run(message: Message) {
-    if (crosspostChannelIds.length === 0) return;
+    if (config.crosspostChannelIds.length === 0) return;
     if (!message.inGuild() || !isHomeGuild(message.guildId)) return;
-    if (!crosspostChannelIds.includes(message.channelId)) return;
+    if (!config.crosspostChannelIds.includes(message.channelId)) return;
     if (!message.crosspostable) return;
 
     const channelName =
@@ -36,9 +36,9 @@ export class CrosspostListener extends Listener {
   }
 
   private async log(title: string, description?: string): Promise<void> {
-    if (!CROSSPOST_LOG_CHANNEL_ID) return;
+    if (!config.crosspostLogChannelId) return;
     const channel = await container.client.channels
-      .fetch(CROSSPOST_LOG_CHANNEL_ID)
+      .fetch(config.crosspostLogChannelId)
       .catch(() => null);
     if (!channel?.isSendable()) return;
 

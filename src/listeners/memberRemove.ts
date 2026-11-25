@@ -6,7 +6,7 @@ import {
   type GuildMember,
   type PartialGuildMember,
 } from 'discord.js';
-import { JOIN_LEAVE_LOG_CHANNEL_ID } from '../utils/config';
+import { config } from '../utils/config';
 import { getPrisma } from '../utils/db';
 import universalEmbed from '../utils/embed';
 import { isHomeGuild } from '../utils/homeGuild';
@@ -37,9 +37,9 @@ export class MemberRemoveListener extends Listener {
   private async logLeave(
     member: GuildMember | PartialGuildMember
   ): Promise<void> {
-    if (!JOIN_LEAVE_LOG_CHANNEL_ID) return;
+    if (!config.joinLeaveLogChannelId) return;
     const channel = await container.client.channels
-      .fetch(JOIN_LEAVE_LOG_CHANNEL_ID)
+      .fetch(config.joinLeaveLogChannelId)
       .catch(() => null);
     if (!channel?.isSendable()) return;
 

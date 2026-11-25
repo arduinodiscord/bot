@@ -7,7 +7,7 @@ import {
   type Message,
 } from 'discord.js';
 import { container } from '@sapphire/framework';
-import { helpChannelIds, helpAssistConfig } from './config';
+import { config, helpAssistConfig } from './config';
 import { fetchOpenHelpPosts } from './helpPosts';
 import universalEmbed from './embed';
 
@@ -101,19 +101,23 @@ async function sweepOnce(client: Client): Promise<void> {
   }
 }
 
+/** Whether the sweep should do anything right now (read live, so settings can toggle it). */
+const sweepActive = (): boolean =>
+  helpAssistConfig.staleSweepEnabled && config.helpChannelIds.length > 0;
+
 /**
- * Start the periodic stale-help-post sweep. No-op unless help channels are
- * configured and the sweep is enabled. The interval is unref'd so it never
- * keeps the process alive on its own.
+ * Start the periodic stale-help-post sweep. Each pass is a no-op unless help
+ * channels are configured and the sweep is enabled, checked at run time so
+ * turning it on or off through settings needs no restart. The timers are
+ * unref'd so they never keep the process alive on their own.
  */
 export function startStaleHelpSweep(client: Client): void {
-  if (!helpAssistConfig.staleSweepEnabled) return;
-  if (helpChannelIds.length === 0) return;
-
-  const run = () =>
+  const run = () => {
+    if (!sweepActive()) return;
     sweepOnce(client).catch((error) =>
       container.logger.error('Stale help-post sweep failed:', error)
     );
+  };
 
   // First pass shortly after startup, then on a fixed interval.
   setTimeout(run, 60_000).unref();
