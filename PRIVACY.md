@@ -37,6 +37,10 @@ The bot receives join, leave and member-update events so moderators can see new 
 
 The bot may also use your account age and the date you joined the server when judging whether a post looks like spam. Brand-new accounts are a common source of scam posts.
 
+### Moderation
+
+Moderators can warn, time out, kick, ban, and unban members, and bulk-delete messages, through the bot's commands. When you are warned, timed out, kicked, or banned, the bot tries to send you a direct message saying so, with the reason. Each action is recorded (see below) and posted to a private moderator channel inside Discord.
+
 ## What we store
 
 We run the database ourselves. It is not shared with any third party.
@@ -45,7 +49,7 @@ We run the database ourselves. It is not shared with any third party.
 |---|---|---|
 | Fingerprints of images a moderator **confirmed as scam or spam**, or marked as safe. A fingerprint is file size, image dimensions, and a 64-bit perceptual hash, with the moderator's ID. It is not the image, and the image cannot be rebuilt from it. | Recognise the same scam image when it is posted again. | Until a moderator removes it. |
 | Individual words read from images a moderator confirmed as scams (e.g. "airdrop", "withdraw"), not linked to any user. | Improve scam-word detection. | Until a moderator removes them. |
-| Moderation actions taken through the bot: moderator ID, target user ID, the action, and the reason. | Accountability and appeal review. | 1 year. |
+| Moderation actions taken through the bot, including warnings: moderator ID, the target (a user ID, or a channel ID for a message purge), the action, and the reason (which can include a timeout duration). If a warning is revoked, who revoked it and when. | Accountability, warning history for repeat offences, and appeal review. | 1 year. |
 | Member join and leave events: user ID and time. | Detecting raid waves and understanding server growth. | 90 days. |
 
 The bot's operational logs can contain user and channel IDs. They are rotated and overwritten automatically, and are not archived.
