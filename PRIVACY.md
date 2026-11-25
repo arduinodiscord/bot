@@ -65,7 +65,7 @@ We run the database ourselves. It is not shared with any third party.
 | Modmail blocks: user ID, the moderator who blocked, the reason, and when it ends. | Stopping abuse of modmail. | Until it ends or is lifted. |
 | Saved modmail replies ("snippets") written by staff, with the author's ID. Not linked to any member. | Answering common questions quickly. | Until a moderator removes them. |
 | Word, website, and invite lists maintained by moderators, with the ID of the moderator who added each entry. Not linked to any member. | Filtering scams and spam. | Until a moderator removes them. |
-| Moderation actions taken through the bot, including warnings: moderator ID, the target (a user ID, or a channel ID for a message purge), the action, and the reason (which can include a timeout duration). If a warning is revoked, who revoked it and when. | Accountability, warning history for repeat offences, and appeal review. | 1 year. |
+| Moderation actions taken through the bot, including warnings: moderator ID, the target (a user ID; or a channel or server ID for actions like a message purge or a raid response), the action, and the reason (which can include a timeout duration). If a warning is revoked, who revoked it and when. | Accountability, warning history for repeat offences, and appeal review. | 1 year. |
 | Member join and leave events: user ID and time. | Detecting raid waves and understanding server growth. | 90 days. |
 
 The bot's operational logs can contain user and channel IDs. They are rotated and overwritten automatically, and are not archived.
