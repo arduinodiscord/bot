@@ -37,7 +37,7 @@ export interface LogScope {
 
 export interface IgnoreOptions {
   homeGuildId: string;
-  /** Log channels themselves plus LOG_IGNORE_CHANNEL_IDS. */
+  /** Log channels themselves plus logs.ignoreChannelIds. */
   ignoredChannelIds: ReadonlySet<string>;
 }
 

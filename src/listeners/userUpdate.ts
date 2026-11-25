@@ -1,6 +1,6 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { PartialUser, User } from 'discord.js';
-import { MEMBER_LOG_CHANNEL_ID, SERVER_ID } from '../utils/config';
+import { config } from '../utils/config';
 import { buildMemberUpdateEmbed, diffUser } from '../utils/modlog/memberLog';
 import { authorOf, sendToLogChannel } from '../utils/modlog/discord';
 
@@ -15,8 +15,8 @@ export class UserUpdateLogListener extends Listener {
   }
 
   public async run(oldUser: User | PartialUser, newUser: User) {
-    if (!MEMBER_LOG_CHANNEL_ID || newUser.bot || oldUser.partial) return;
-    const guild = this.container.client.guilds.cache.get(SERVER_ID);
+    if (!config.memberLogChannelId || newUser.bot || oldUser.partial) return;
+    const guild = this.container.client.guilds.cache.get(config.serverId);
     if (!guild?.members.cache.has(newUser.id)) return;
 
     const changes = diffUser(
@@ -27,6 +27,6 @@ export class UserUpdateLogListener extends Listener {
 
     const user = authorOf(newUser);
     if (!user) return;
-    await sendToLogChannel(MEMBER_LOG_CHANNEL_ID, { embeds: [buildMemberUpdateEmbed(user, changes)] });
+    await sendToLogChannel(config.memberLogChannelId, { embeds: [buildMemberUpdateEmbed(user, changes)] });
   }
 }

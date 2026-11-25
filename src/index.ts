@@ -7,10 +7,17 @@ import {
   Sweepers,
   type Message,
 } from 'discord.js';
-import { BOT_TOKEN } from './utils/config';
+import { BOT_TOKEN, DATABASE_URL } from './utils/env';
+import { setSettingsLogger } from './utils/settings/store';
+import { startSettingsSync } from './utils/settings/sync';
 import { version } from '../package.json';
 
 const logger = new Logger(LogLevel.Info);
+
+if (!BOT_TOKEN) {
+  logger.fatal('Missing required environment variable BOT_TOKEN.');
+  process.exit(1);
+}
 
 const client = new SapphireClient({
   intents: [
@@ -56,5 +63,21 @@ const client = new SapphireClient({
   },
 });
 
-logger.info('Attempting to connect to discord client...');
-void client.login(BOT_TOKEN);
+async function main(): Promise<void> {
+  // Settings must be loaded before Sapphire loads its pieces (on login) and
+  // before anything reads them; after this they stay live (LISTEN/NOTIFY + poll).
+  setSettingsLogger({
+    info: (m) => logger.info(m),
+    warn: (m) => logger.warn(m),
+    error: (m, e) => (e === undefined ? logger.error(m) : logger.error(m, e)),
+  });
+  await startSettingsSync(DATABASE_URL);
+
+  logger.info('Attempting to connect to discord client...');
+  await client.login(BOT_TOKEN);
+}
+
+main().catch((error) => {
+  logger.fatal('Startup failed:', error);
+  process.exit(1);
+});

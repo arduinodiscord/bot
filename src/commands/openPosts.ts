@@ -7,7 +7,7 @@ import {
   escapeMarkdown,
   time,
 } from 'discord.js';
-import { helpChannelIds } from '../utils/config';
+import { config } from '../utils/config';
 import { fetchOpenHelpPosts } from '../utils/helpPosts';
 import universalEmbed from '../utils/embed';
 
@@ -54,7 +54,7 @@ export class OpenPostsCommand extends Command {
   public override async chatInputRun(
     interaction: Command.ChatInputCommandInteraction
   ) {
-    if (helpChannelIds.length === 0)
+    if (config.helpChannelIds.length === 0)
       return interaction.reply({
         content: 'No help channels are configured.',
         flags: MessageFlags.Ephemeral,

@@ -7,7 +7,7 @@ import {
   ThreadAutoArchiveDuration,
   type AnyThreadChannel,
 } from 'discord.js';
-import { helpChannelIds, helpAssistConfig } from '../utils/config';
+import { config, helpAssistConfig } from '../utils/config';
 import universalEmbed from '../utils/embed';
 import { isHomeGuild } from '../utils/homeGuild';
 
@@ -39,7 +39,7 @@ const solvedRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
  * On a new help thread — a forum post, or a thread opened inside a text help
  * channel — sends a single message with the Mark Solved button and, when the
  * opening post is thin, an inline needinfo checklist in the same embed.
- * Disabled unless a help channel is configured (HELP_CHANNEL_IDS).
+ * Disabled unless a help channel is configured (help.channelIds).
  */
 export class ThreadCreateListener extends Listener {
   public constructor(context: Listener.Context, options: Listener.Options) {
@@ -49,8 +49,8 @@ export class ThreadCreateListener extends Listener {
   public async run(thread: AnyThreadChannel, newlyCreated: boolean) {
     if (!newlyCreated) return;
     if (!isHomeGuild(thread.guildId)) return;
-    if (helpChannelIds.length === 0) return;
-    if (!thread.parentId || !helpChannelIds.includes(thread.parentId)) return;
+    if (config.helpChannelIds.length === 0) return;
+    if (!thread.parentId || !config.helpChannelIds.includes(thread.parentId)) return;
 
     await this.extendAutoArchive(thread);
 
@@ -107,7 +107,7 @@ export class ThreadCreateListener extends Listener {
    *   descriptive title alone can clear the threshold.
    * - A code block, inline code, an image attachment, or any URL counts as
    *   substantive content regardless of character count.
-   * - The threshold (HELP_NEEDINFO_MIN_CHARS, default 120) applies to
+   * - The threshold (help.needinfoMinChars, default 120) applies to
    *   title + body combined, not body alone.
    */
   private async isThinPost(thread: AnyThreadChannel): Promise<boolean> {

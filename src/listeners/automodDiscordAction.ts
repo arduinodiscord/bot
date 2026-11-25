@@ -1,6 +1,6 @@
 import { Events, Listener, container } from '@sapphire/framework';
 import type { AutoModerationActionExecution } from 'discord.js';
-import { SERVER_ID, automodRulesConfig } from '../utils/config';
+import { config, automodRulesConfig } from '../utils/config';
 import { isAutomodImmune } from '../utils/automod/console';
 import { enforceHit } from '../utils/automod/rules/enforce';
 import { rulesActive } from '../utils/automod/rules/run';
@@ -27,7 +27,7 @@ export class AutomodDiscordActionListener extends Listener {
   public async run(execution: AutoModerationActionExecution) {
     if (!rulesActive() || !automodRulesConfig.spamTriggers.native) return;
     if (!automodRulesConfig.rules.spam.enabled) return;
-    if (execution.guild.id !== SERVER_ID) return;
+    if (execution.guild.id !== config.serverId) return;
 
     const now = Date.now();
     for (const [key, at] of recent) if (now - at > DEDUPE_MS) recent.delete(key);

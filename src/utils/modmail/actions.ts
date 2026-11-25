@@ -75,7 +75,7 @@ export async function doClose(
         if (!result.ok) return result.reason;
         const notes = [
           input.silent ? 'The user was not notified.' : result.dmDelivered ? 'The user was notified.' : "I couldn't DM the user.",
-          result.logged ? 'Transcript posted to the log channel.' : 'No transcript was posted (MODMAIL_LOG_CHANNEL_ID unset or unreachable); it is kept in the database.',
+          result.logged ? 'Transcript posted to the log channel.' : 'No transcript was posted (modmail.logChannelId unset or unreachable); it is kept in the database.',
         ];
         return `Ticket closed. ${notes.join(' ')}`;
       }

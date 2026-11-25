@@ -1,12 +1,13 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { automodConfig } from '../config';
+import { setSettingsForTests } from '../settings/store';
 import { learningModeActive } from './learning';
 import { addToBlocklist, __resetBlocklist } from './blocklist';
 
 afterEach(() => {
   __resetBlocklist();
-  automodConfig.learningMode = 'auto';
+  setSettingsForTests({ 'automod.learning.mode': 'auto' });
 });
 
 test('auto: active while the corpus is below the target', () => {
@@ -23,7 +24,7 @@ test('auto: retires once the corpus reaches the target', async () => {
 });
 
 test('forced on stays active regardless of corpus size', async () => {
-  automodConfig.learningMode = 'on';
+  setSettingsForTests({ 'automod.learning.mode': 'on' });
   const signatures = Array.from(
     { length: automodConfig.learningCorpusTarget },
     (_, i) => `sig-${i}`
@@ -33,6 +34,6 @@ test('forced on stays active regardless of corpus size', async () => {
 });
 
 test('forced off is inactive even with an empty corpus', () => {
-  automodConfig.learningMode = 'off';
+  setSettingsForTests({ 'automod.learning.mode': 'off' });
   assert.equal(learningModeActive(), false);
 });

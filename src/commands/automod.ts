@@ -6,7 +6,7 @@ import {
   PermissionFlagsBits,
   type SlashCommandStringOption,
 } from 'discord.js';
-import { MOD_LOG_CHANNEL_ID, automodRulesConfig, type AutomodRuleId } from '../utils/config';
+import { config, automodRulesConfig, type AutomodRuleId } from '../utils/config';
 import { getPrisma } from '../utils/db';
 import {
   FILTER_TYPES,
@@ -116,7 +116,7 @@ export class AutomodCommand extends Command {
       if (result.removed.length) lines.push(preview(result.removed));
       if (result.missing.length) lines.push(`Not on the list: ${preview(result.missing)}`);
       if (result.fromEnv.length)
-        lines.push(`Set in the environment, so they return on restart unless removed there too: ${preview(result.fromEnv)}`);
+        lines.push(`Seeded from a setting, so they return on restart unless removed there too (npm run settings): ${preview(result.fromEnv)}`);
       return interaction.editReply({ content: lines.join('\n').slice(0, MAX_REPLY) });
     }
 
@@ -150,7 +150,7 @@ export class AutomodCommand extends Command {
     if (entries.length === 0)
       return interaction.reply({ content: `The ${TYPE_LABEL[type]} is empty.`, flags: MessageFlags.Ephemeral });
     const lines = entries.map(
-      (e) => `${e.value}${e.matchMode === 'substring' ? ' (substring)' : ''}${e.source === 'env' ? ' (env)' : ''}`
+      (e) => `${e.value}${e.matchMode === 'substring' ? ' (substring)' : ''}${e.source === 'env' ? ' (setting)' : ''}`
     );
     const body = lines.join('\n');
     const header = `**${TYPE_LABEL[type]}** (${entries.length}):`;
@@ -177,7 +177,7 @@ export class AutomodCommand extends Command {
       ? `downloaded list: ${phishingListSize()} domains${phishingListLoadedAt() ? ` (updated <t:${Math.floor(phishingListLoadedAt() / 1000)}:R>)` : ' (not loaded yet)'}`
       : 'downloaded list: off';
     return [
-      `**Automod text rules**: ${on(c.enabled && Boolean(MOD_LOG_CHANNEL_ID))}${MOD_LOG_CHANNEL_ID ? '' : ' (MOD_LOG_CHANNEL_ID is not set)'}`,
+      `**Automod text rules**: ${on(c.enabled && Boolean(config.modLogChannelId))}${config.modLogChannelId ? '' : ' (logs.modChannelId is not set)'}`,
       rule('spam', `timeout ${c.spamTimeoutMs / 60_000} min`),
       `  Triggers: ${triggers}`,
       `  Duplicates: ${c.duplicateThreshold} identical in ${c.duplicateWindowMs / 1000}s (same channel); ${phishing}`,

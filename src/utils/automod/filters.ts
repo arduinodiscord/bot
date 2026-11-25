@@ -1,6 +1,7 @@
 import { container } from '@sapphire/framework';
 import { automodRulesConfig } from '../config';
 import { getPrisma } from '../db';
+import { onSettingChange } from '../settings/store';
 import { compileWord, type CompiledWord, type WordMatchMode } from './rules/normalize';
 import { canonicalDomainEntry } from './rules/links';
 
@@ -8,7 +9,7 @@ import { canonicalDomainEntry } from './rules/links';
  * Staff-curated automod lists: banned words/phrases, the website denylist and
  * allowed invite codes. Mirrored in memory (lookups never touch the database
  * on the message path), loaded from the AutomodFilter table at startup when a
- * database is configured, and seeded from the environment so everything also
+ * database is configured, and seeded from settings so everything also
  * works without one.
  *
  * Only the staff-entered list values are ever stored, never the messages that
@@ -143,7 +144,7 @@ export async function addFilters(
 export interface RemoveResult {
   removed: string[];
   missing: string[];
-  /** Entries that come from the environment: removed until the next restart only. */
+  /** Entries that come from a seed-list setting: removed until the next restart only. */
   fromEnv: string[];
 }
 
@@ -178,12 +179,20 @@ export function listFilters(type: FilterType): FilterEntry[] {
 
 export const filterCount = (type: FilterType): number => listFilters(type).length;
 
-/** Add the env seed lists (AUTOMOD_BANNED_WORDS, AUTOMOD_BLOCKED_DOMAINS, AUTOMOD_INVITE_ALLOW_CODES). */
-export function seedFiltersFromEnv(): void {
+/**
+ * (Re)apply the seed lists from settings (automod.rules.words.bannedWords,
+ * automod.rules.spam.blockedDomains, automod.rules.spam.inviteAllowCodes):
+ * previous seeds are dropped first, so removing a value from a setting removes
+ * it here too. Entries staff added to the database win over seeds.
+ */
+export function seedFiltersFromSettings(): void {
+  for (const [key, entry] of entries) if (entry.source === 'env') entries.delete(key);
   const seed = (type: FilterType, values: string[]) => {
     for (const raw of values) {
       const normalized = normalizeFilterValue(type, raw);
-      if (normalized) entries.set(keyOf(type, normalized.value), { type, ...normalized, source: 'env' });
+      if (!normalized) continue;
+      const key = keyOf(type, normalized.value);
+      if (!entries.has(key)) entries.set(key, { type, ...normalized, source: 'env' });
     }
   };
   seed('word', automodRulesConfig.seedBannedWords);
@@ -223,4 +232,11 @@ export function __resetFilters(): void {
   rebuild();
 }
 
-seedFiltersFromEnv();
+seedFiltersFromSettings();
+// Live: a changed seed list applies without a restart.
+for (const key of [
+  'automod.rules.words.bannedWords',
+  'automod.rules.spam.blockedDomains',
+  'automod.rules.spam.inviteAllowCodes',
+] as const)
+  onSettingChange(key, () => seedFiltersFromSettings());

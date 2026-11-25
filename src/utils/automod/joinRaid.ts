@@ -150,7 +150,7 @@ export const joinRaidTracker = new JoinRaidTracker(joinRaidConfig);
 
 export type AgeGateResult = 'ok' | 'flag' | 'kick';
 
-/** The optional new-account gate (RAID_MIN_ACCOUNT_AGE_DAYS / _ACTION). */
+/** The optional new-account gate (raid.minAccountAgeDays / raid.minAccountAgeAction). */
 export function accountAgeGate(
   accountAgeMs: number,
   minAccountAgeMs: number | null,

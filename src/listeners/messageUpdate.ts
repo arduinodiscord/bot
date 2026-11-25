@@ -1,11 +1,11 @@
 import { Events, Listener } from '@sapphire/framework';
 import type { Message, PartialMessage } from 'discord.js';
-import { MESSAGE_LOG_CHANNEL_ID } from '../utils/config';
+import { config } from '../utils/config';
 import { buildEditLogEmbed, isIgnoredForLogs, shouldLogEdit } from '../utils/modlog/messageLog';
 import { authorOf, messageLogIgnoreOptions, scopeOf, sendToLogChannel } from '../utils/modlog/discord';
 
 /**
- * Log message edits to MESSAGE_LOG_CHANNEL_ID. The old text comes only from
+ * Log message edits to logs.messageChannelId. The old text comes only from
  * the in-memory message cache (bounded to 24h in src/index.ts).
  */
 export class MessageUpdateLogListener extends Listener {
@@ -14,7 +14,7 @@ export class MessageUpdateLogListener extends Listener {
   }
 
   public async run(oldMessage: Message | PartialMessage, newMessage: Message | PartialMessage) {
-    if (!MESSAGE_LOG_CHANNEL_ID) return;
+    if (!config.messageLogChannelId) return;
     if (isIgnoredForLogs(scopeOf(newMessage), messageLogIgnoreOptions)) return;
 
     const before = oldMessage.partial ? null : oldMessage.content;
@@ -24,7 +24,7 @@ export class MessageUpdateLogListener extends Listener {
     const author = authorOf(newMessage.author);
     if (!author || !newMessage.guildId || after === null) return;
 
-    await sendToLogChannel(MESSAGE_LOG_CHANNEL_ID, {
+    await sendToLogChannel(config.messageLogChannelId, {
       embeds: [
         buildEditLogEmbed({
           guildId: newMessage.guildId,

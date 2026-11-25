@@ -7,7 +7,7 @@ export interface StaffCheckInput {
   hasModerateMembers: boolean;
   /** The member's role ids. */
   roleIds: readonly string[];
-  /** Roles configured as modmail staff (MODMAIL_STAFF_ROLE_IDS). */
+  /** Roles configured as modmail staff (modmail.staffRoleIds). */
   staffRoleIds: readonly string[];
 }
 

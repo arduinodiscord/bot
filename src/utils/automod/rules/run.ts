@@ -1,6 +1,6 @@
 import { container } from '@sapphire/framework';
 import { PermissionFlagsBits, type Guild, type GuildMember, type Message } from 'discord.js';
-import { MOD_LOG_CHANNEL_ID, SERVER_ID, automodRulesConfig } from '../../config';
+import { config, automodRulesConfig } from '../../config';
 import { getInviteUses } from '../../inviteCache';
 import { isAutomodImmune } from '../console';
 import { enforceHit } from './enforce';
@@ -16,7 +16,7 @@ const UNKNOWN_INVITE = 10006;
 /** Invite resolution against the home guild (vanity code, cached invites, then the API). */
 export function homeInviteContext(guild: Guild): InviteContext {
   return {
-    homeGuildId: SERVER_ID,
+    homeGuildId: config.serverId,
     vanityCode: guild.vanityURLCode,
     isHomeCode: (code) => getInviteUses(code) !== undefined || guild.invites.cache.has(code),
     resolve: async (code) => {
@@ -32,11 +32,11 @@ export function homeInviteContext(guild: Guild): InviteContext {
 }
 
 /** Whether the text rules apply at all: enabled, with somewhere to send alerts. */
-export const rulesActive = (): boolean => automodRulesConfig.enabled && Boolean(MOD_LOG_CHANNEL_ID);
+export const rulesActive = (): boolean => automodRulesConfig.enabled && Boolean(config.modLogChannelId);
 
 /**
  * The member a rule acts on, or null when the rules must not run for this
- * author: staff (Manage Messages) and AUTOMOD_IMMUNE_ROLE_IDS holders are
+ * author: staff (Manage Messages) and automod.immuneRoleIds holders are
  * exempt. `undefined` member (couldn't fetch) still runs; deletes work without it.
  */
 async function resolveMember(message: Message<true>): Promise<{ member: GuildMember | null } | null> {
@@ -48,7 +48,7 @@ async function resolveMember(message: Message<true>): Promise<{ member: GuildMem
 /** Same gating as the image automod: home guild, humans only, not in ignored channels. */
 export function shouldInspect(message: Message): message is Message<true> {
   if (!rulesActive()) return false;
-  if (!message.inGuild() || message.guildId !== SERVER_ID) return false;
+  if (!message.inGuild() || message.guildId !== config.serverId) return false;
   if (message.author.bot || message.webhookId || message.system) return false;
   const ignored = automodRulesConfig.ignoreChannelIds;
   if (ignored.includes(message.channelId)) return false;

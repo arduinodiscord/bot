@@ -1,9 +1,10 @@
 import { container } from '@sapphire/framework';
 import { automodRulesConfig } from '../../config';
+import { onSettingChange } from '../../settings/store';
 import { canonicalDomainEntry, hostInSet } from './links';
 
 /**
- * Optional downloaded phishing-domain list (AUTOMOD_PHISHING_LIST_URL). The
+ * Optional downloaded phishing-domain list (automod.rules.spam.phishingListUrl). The
  * bot only DOWNLOADS a public list and matches locally: no message, URL or
  * user data is ever sent anywhere. Refreshed periodically; a failed refresh
  * keeps the previous list.
@@ -66,11 +67,31 @@ export async function refreshPhishingList(url = automodRulesConfig.phishingListU
 }
 
 let timer: NodeJS.Timeout | null = null;
+let watching = false;
 
-/** Download now, then every AUTOMOD_PHISHING_LIST_REFRESH_HOURS. No-op when unset. */
+/** Download now, then every automod.rules.spam.phishingListRefreshHours. No-op when unset. */
 export function startPhishingListRefresh(): void {
+  if (!watching) {
+    watching = true;
+    // Live: a new URL or interval re-arms the timer; clearing the URL drops the list.
+    onSettingChange('automod.rules.spam.phishingListUrl', () => restartPhishingListRefresh(true));
+    onSettingChange('automod.rules.spam.phishingListRefreshHours', () => restartPhishingListRefresh(false));
+  }
   if (!automodRulesConfig.phishingListUrl || timer) return;
   void refreshPhishingList();
+  timer = setInterval(() => void refreshPhishingList(), automodRulesConfig.phishingListRefreshMs);
+  timer.unref();
+}
+
+function restartPhishingListRefresh(urlChanged: boolean): void {
+  if (timer) clearInterval(timer);
+  timer = null;
+  if (urlChanged) {
+    domains = new Set();
+    lastLoadedAt = 0;
+  }
+  if (!automodRulesConfig.phishingListUrl) return;
+  if (urlChanged) void refreshPhishingList();
   timer = setInterval(() => void refreshPhishingList(), automodRulesConfig.phishingListRefreshMs);
   timer.unref();
 }

@@ -35,7 +35,7 @@ export function staffIdentity(interaction: Repliable): StaffIdentity {
 }
 
 export const MODMAIL_OFF_MESSAGE =
-  'Modmail is not available right now (no database connection, or MODMAIL_CHANNEL_ID is unset).';
+  'Modmail is not available right now (no database connection, or modmail.channelId is unset).';
 
 /** Check the invoker is modmail staff and modmail is running. Returns a refusal or null. */
 export function staffGate(interaction: Repliable): string | null {

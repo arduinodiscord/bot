@@ -6,7 +6,7 @@ import {
   type GuildMember,
   type User,
 } from 'discord.js';
-import { modActionLogChannelId } from '../config';
+import { config } from '../config';
 import { logModerationAction } from '../automod/console';
 import { buildModActionEmbed, type ModActionEntry } from './embeds';
 import { checkHierarchy } from './hierarchy';
@@ -109,14 +109,14 @@ export async function postModActionLog(
   client: Client,
   entry: ModActionEntry
 ): Promise<void> {
-  if (!modActionLogChannelId) return;
+  if (!config.modActionLogChannelId) return;
   try {
     const channel = await client.channels
-      .fetch(modActionLogChannelId)
+      .fetch(config.modActionLogChannelId)
       .catch(() => null);
     if (!channel?.isSendable()) {
       container.logger.warn(
-        `Moderation: log channel ${modActionLogChannelId} is not a sendable channel.`
+        `Moderation: log channel ${config.modActionLogChannelId} is not a sendable channel.`
       );
       return;
     }

@@ -1,6 +1,6 @@
 import { Events, Listener, container } from '@sapphire/framework';
 import type { GuildMember } from 'discord.js';
-import { SERVER_ID } from '../utils/config';
+import { config } from '../utils/config';
 import { isAutomodImmune } from '../utils/automod/console';
 import { enforceHit } from '../utils/automod/rules/enforce';
 import { evaluateMemberNames } from '../utils/automod/rules/evaluate';
@@ -18,7 +18,7 @@ export class AutomodJoinNameListener extends Listener {
   }
 
   public async run(member: GuildMember) {
-    if (!rulesActive() || member.guild.id !== SERVER_ID || member.user.bot) return;
+    if (!rulesActive() || member.guild.id !== config.serverId || member.user.bot) return;
     if (isAutomodImmune(member)) return;
     try {
       const hit = await evaluateMemberNames(

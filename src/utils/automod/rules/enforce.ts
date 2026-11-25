@@ -1,6 +1,6 @@
 import { container } from '@sapphire/framework';
 import type { Guild, GuildMember, Message } from 'discord.js';
-import { MOD_LOG_CHANNEL_ID, automodConfig, automodRulesConfig, type AutomodRuleId } from '../../config';
+import { config, automodConfig, automodRulesConfig, type AutomodRuleId } from '../../config';
 import { deleteIncidentMessages, isAutomodImmune, logModerationAction } from '../console';
 import { buildRuleAlertPayload, createRuleIncident, type RuleOutcome } from './alerts';
 import { hitReason, type RuleHit } from './evaluate';
@@ -101,10 +101,10 @@ async function sendNotice(message: Message<true>, rule: AutomodRuleId): Promise<
 }
 
 async function postAlert(payload: ReturnType<typeof buildRuleAlertPayload>): Promise<void> {
-  if (!MOD_LOG_CHANNEL_ID) return;
-  const channel = await container.client.channels.fetch(MOD_LOG_CHANNEL_ID).catch(() => null);
+  if (!config.modLogChannelId) return;
+  const channel = await container.client.channels.fetch(config.modLogChannelId).catch(() => null);
   if (!channel?.isSendable()) {
-    container.logger.warn(`Automod rules: MOD_LOG_CHANNEL_ID ${MOD_LOG_CHANNEL_ID} is not sendable; alert dropped.`);
+    container.logger.warn(`Automod rules: logs.modChannelId ${config.modLogChannelId} is not sendable; alert dropped.`);
     return;
   }
   await channel.send(payload).catch((error) => container.logger.error('Automod rules: posting alert failed:', error));

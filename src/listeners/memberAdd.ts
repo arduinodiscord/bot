@@ -5,11 +5,7 @@ import {
   time,
   type GuildMember,
 } from 'discord.js';
-import {
-  JOIN_LEAVE_LOG_CHANNEL_ID,
-  MOD_LOG_CHANNEL_ID,
-  joinRaidConfig,
-} from '../utils/config';
+import { config, joinRaidConfig } from '../utils/config';
 import {
   accountAgeGate,
   buildRaidAlertPayload,
@@ -38,7 +34,7 @@ export class MemberAddListener extends Listener {
 
   /** Feed the join into the raid tracker and post or refresh the alert. */
   private trackRaid(member: GuildMember): void {
-    if (!joinRaidConfig.enabled || !MOD_LOG_CHANNEL_ID || member.user.bot) return;
+    if (!joinRaidConfig.enabled || !config.modLogChannelId || member.user.bot) return;
     const decision = joinRaidTracker.record({
       userId: member.id,
       tag: member.user.tag,
@@ -50,8 +46,8 @@ export class MemberAddListener extends Listener {
   }
 
   /**
-   * Optional new-account gate (RAID_MIN_ACCOUNT_AGE_DAYS). Flags, and with
-   * RAID_MIN_ACCOUNT_AGE_ACTION=kick also kicks, accounts under the minimum age.
+   * Optional new-account gate (raid.minAccountAgeDays). Flags, and with
+   * raid.minAccountAgeAction=kick also kicks, accounts under the minimum age.
    */
   private async applyAgeGate(member: GuildMember): Promise<GateOutcome> {
     const result = accountAgeGate(
@@ -97,9 +93,9 @@ export class MemberAddListener extends Listener {
   }
 
   private async logJoin(member: GuildMember, gate: GateOutcome): Promise<void> {
-    if (!JOIN_LEAVE_LOG_CHANNEL_ID) return;
+    if (!config.joinLeaveLogChannelId) return;
     const channel = await container.client.channels
-      .fetch(JOIN_LEAVE_LOG_CHANNEL_ID)
+      .fetch(config.joinLeaveLogChannelId)
       .catch(() => null);
     if (!channel?.isSendable()) return;
 
@@ -185,7 +181,7 @@ const raidAlertState = () => ({ raised: joinRaidTracker.raisedFromLevel !== null
 
 async function sendRaidAlert(wave: RaidWave): Promise<void> {
   const send = (async () => {
-    const channel = await container.client.channels.fetch(MOD_LOG_CHANNEL_ID).catch(() => null);
+    const channel = await container.client.channels.fetch(config.modLogChannelId).catch(() => null);
     if (!channel?.isSendable()) return;
     const message = await channel
       .send(buildRaidAlertPayload(wave, joinRaidConfig, raidAlertState(), Date.now()))
@@ -212,7 +208,7 @@ function scheduleRaidAlertUpdate(wave: RaidWave): void {
       pendingEdits.delete(wave.id);
       await alertSends.get(wave.id);
       if (!wave.alertMessageId || wave.dismissed) return;
-      const channel = await container.client.channels.fetch(MOD_LOG_CHANNEL_ID).catch(() => null);
+      const channel = await container.client.channels.fetch(config.modLogChannelId).catch(() => null);
       if (!channel?.isTextBased()) return;
       await channel.messages
         .edit(wave.alertMessageId, buildRaidAlertPayload(wave, joinRaidConfig, raidAlertState(), Date.now()))

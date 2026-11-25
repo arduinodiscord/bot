@@ -15,11 +15,13 @@ export const RETENTION = {
   moderationActionDays: 365,
   /**
    * Closed modmail tickets with their full transcripts, counted from the
-   * close. MODMAIL_RETENTION_DAYS, default 365. Expired modmail blocks are
+   * close. modmail.retentionDays, default 365. Expired modmail blocks are
    * deleted as soon as the sweep sees them.
    */
-  modmailDays: modmailConfig.retentionDays,
-} as const;
+  get modmailDays() {
+    return modmailConfig.retentionDays;
+  },
+};
 
 /** Delete rows past their retention period. No-op without a database. */
 export async function pruneExpiredData(now = Date.now()): Promise<void> {

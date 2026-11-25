@@ -5,7 +5,7 @@ import {
   MessageFlags,
   PermissionFlagsBits,
 } from 'discord.js';
-import { BOT_COMMANDS_CHANNEL_ID } from '../utils/config';
+import { config } from '../utils/config';
 import tags from '../utils/tags';
 import { resolveTag } from '../utils/resolveTag';
 import universalEmbed from '../utils/embed';
@@ -120,9 +120,9 @@ export class TagCommand extends Command {
     // Discord's 3s window first so the user never sees "did not respond".
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    const botCommandsChannel = BOT_COMMANDS_CHANNEL_ID
+    const botCommandsChannel = config.botCommandsChannelId
       ? await interaction.client.channels
-          .fetch(BOT_COMMANDS_CHANNEL_ID)
+          .fetch(config.botCommandsChannelId)
           .catch(() => null)
       : null;
     if (!botCommandsChannel?.isSendable())
@@ -138,7 +138,7 @@ export class TagCommand extends Command {
         error
       );
       return interaction.editReply({
-        content: `I couldn't post that tag in <#${BOT_COMMANDS_CHANNEL_ID}> (I may be missing permissions there). Please let a moderator know.`,
+        content: `I couldn't post that tag in <#${config.botCommandsChannelId}> (I may be missing permissions there). Please let a moderator know.`,
       });
     }
 
@@ -146,20 +146,20 @@ export class TagCommand extends Command {
       embeds: [
         new EmbedBuilder(universalEmbed)
           .setTitle('Tag posted')
-          .setDescription(`Posted in <#${BOT_COMMANDS_CHANNEL_ID}>.`),
+          .setDescription(`Posted in <#${config.botCommandsChannelId}>.`),
       ],
     });
 
     // Point the tagged user at the info from the channel they're in (not
     // needed when they're already looking at bot-commands).
-    if (user && interaction.channelId !== BOT_COMMANDS_CHANNEL_ID)
+    if (user && interaction.channelId !== config.botCommandsChannelId)
       await interaction
         .followUp({
           content: `<@${user.id}>`,
           embeds: [
             new EmbedBuilder(universalEmbed)
               .setTitle('Information for you')
-              .setDescription(`A helper posted information for you in <#${BOT_COMMANDS_CHANNEL_ID}>.`),
+              .setDescription(`A helper posted information for you in <#${config.botCommandsChannelId}>.`),
           ],
           allowedMentions: { users: [user.id] },
         })

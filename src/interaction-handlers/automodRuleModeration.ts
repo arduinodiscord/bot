@@ -9,7 +9,7 @@ import {
   type ButtonComponent,
   type ButtonInteraction,
 } from 'discord.js';
-import { MOD_LOG_CHANNEL_ID, SERVER_ID } from '../utils/config';
+import { config } from '../utils/config';
 import { banMember, logModerationAction, timeoutMember } from '../utils/automod/console';
 import {
   RULE_BUTTON_PREFIX,
@@ -42,7 +42,7 @@ export class AutomodRuleModerationHandler extends InteractionHandler {
   }
 
   public async run(interaction: ButtonInteraction, parsed: { action: string; incidentId: string }) {
-    if (!interaction.guild || interaction.guildId !== SERVER_ID || interaction.channelId !== MOD_LOG_CHANNEL_ID)
+    if (!interaction.guild || interaction.guildId !== config.serverId || interaction.channelId !== config.modLogChannelId)
       return interaction.reply({ content: 'These buttons only work in the mod-log channel.', flags: MessageFlags.Ephemeral });
     const required = REQUIRED[parsed.action];
     if (!required) return interaction.reply({ content: 'Unknown action.', flags: MessageFlags.Ephemeral });

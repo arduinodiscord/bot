@@ -14,7 +14,7 @@ import {
   type Guild,
   type GuildMember,
 } from 'discord.js';
-import { MOD_LOG_CHANNEL_ID, SERVER_ID, automodConfig, joinRaidConfig } from '../utils/config';
+import { config, automodConfig, joinRaidConfig } from '../utils/config';
 import { logModerationAction } from '../utils/automod/console';
 import {
   buildRaidAlertPayload,
@@ -68,7 +68,7 @@ export class JoinRaidHandler extends InteractionHandler {
         ? interaction.editReply({ content })
         : interaction.reply({ content, flags: MessageFlags.Ephemeral });
 
-    if (!interaction.guild || interaction.guildId !== SERVER_ID || interaction.channelId !== MOD_LOG_CHANNEL_ID)
+    if (!interaction.guild || interaction.guildId !== config.serverId || interaction.channelId !== config.modLogChannelId)
       return ephemeral('These buttons only work in the mod-log channel.');
 
     const required = REQUIRED_PERMISSION[parsed.action];
@@ -256,7 +256,7 @@ export class JoinRaidHandler extends InteractionHandler {
 /** Re-render the wave's alert message with its current state. */
 async function refreshAlert(wave: RaidWave): Promise<void> {
   if (!wave.alertMessageId) return;
-  const channel = await container.client.channels.fetch(MOD_LOG_CHANNEL_ID).catch(() => null);
+  const channel = await container.client.channels.fetch(config.modLogChannelId).catch(() => null);
   if (!channel?.isTextBased()) return;
   await channel.messages
     .edit(
