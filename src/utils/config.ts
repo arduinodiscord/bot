@@ -317,7 +317,7 @@ export const warnEscalationConfig = {
   /** Active warnings in the window that trigger a timeout; 0 = off. */
   threshold: posInt(process.env.WARN_TIMEOUT_THRESHOLD, 0),
   /** Timeout length, as a duration string (10m, 1h, 1d). Parsed by the command. */
-  duration: process.env.WARN_TIMEOUT_DURATION ?? '1h',
+  duration: process.env.WARN_TIMEOUT_DURATION || '1h',
   /** Only warnings newer than this many days count. Default 30. */
   windowDays: posInt(process.env.WARN_TIMEOUT_WINDOW_DAYS, 30),
 };
@@ -336,7 +336,7 @@ export const MESSAGE_LOG_CHANNEL_ID = process.env.MESSAGE_LOG_CHANNEL_ID ?? '';
  * back to JOIN_LEAVE_LOG_CHANNEL_ID; unset both to disable member-update logs.
  */
 export const MEMBER_LOG_CHANNEL_ID =
-  process.env.MEMBER_LOG_CHANNEL_ID ?? JOIN_LEAVE_LOG_CHANNEL_ID;
+  process.env.MEMBER_LOG_CHANNEL_ID || JOIN_LEAVE_LOG_CHANNEL_ID;
 
 /** Channels (or thread parents/forums) whose message edits/deletes are never logged. */
 export const logIgnoreChannelIds = idList(process.env.LOG_IGNORE_CHANNEL_IDS);
@@ -377,10 +377,15 @@ export const joinRaidConfig = {
 
 // --- Automod rules (YAGPDB replacement) ---
 
-/** Parse a non-negative integer (0 allowed, e.g. "off"), falling back to a default. */
-const nonNegInt = (value: string | undefined, fallback: number): number => {
+/**
+ * Parse a non-negative integer (0 allowed, e.g. "off"), falling back to a
+ * default. Blank counts as unset: docker-compose passes unset variables as ""
+ * (and Number('') is 0, which would silently mean "off").
+ */
+export const nonNegInt = (value: string | undefined, fallback: number): number => {
+  if (value === undefined || value.trim() === '') return fallback;
   const parsed = Number(value);
-  return value !== undefined && Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : fallback;
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : fallback;
 };
 
 /** What a rule does when it fires. */
@@ -498,4 +503,38 @@ export const automodRulesConfig = {
   /** Env seed lists, merged with the staff-managed lists from the database. */
   seedBannedWords: idList(process.env.AUTOMOD_BANNED_WORDS),
   seedBlockedDomains: idList(process.env.AUTOMOD_BLOCKED_DOMAINS),
+};
+
+// --- Modmail ---
+// Members DM the bot; each conversation becomes a ticket thread that staff
+// answer with /reply, /areply, /snippet and close with /close. Self-disables
+// unless MODMAIL_CHANNEL_ID is set AND a database is connected (tickets,
+// transcripts, blocks and snippets all live in Postgres).
+
+
+export const modmailConfig = {
+  /**
+   * Private staff channel where ticket threads are created. A text channel
+   * gets one private thread per ticket; a forum channel gets one post per
+   * ticket (tagged "Open"/"Closed" when the forum has tags with those names).
+   */
+  channelId: process.env.MODMAIL_CHANNEL_ID ?? '',
+  /** Where closed tickets are logged with a .txt transcript. Optional. */
+  logChannelId: process.env.MODMAIL_LOG_CHANNEL_ID ?? '',
+  /** Role pinged when a new ticket opens. Optional. */
+  pingRoleId: process.env.MODMAIL_PING_ROLE_ID ?? '',
+  /**
+   * Roles allowed to use modmail besides members with Moderate Members. The
+   * slash commands default to Moderate Members; to let these roles see them,
+   * also grant the commands to the roles in Server Settings > Integrations.
+   */
+  staffRoleIds: idList(process.env.MODMAIL_STAFF_ROLE_IDS),
+  /** Closed tickets (and their transcripts) are deleted after this many days. */
+  retentionDays: posInt(process.env.MODMAIL_RETENTION_DAYS, 365),
+  /** Tickets one user may open within the window below. 0 = unlimited. */
+  ticketLimit: nonNegInt(process.env.MODMAIL_TICKET_LIMIT, 3),
+  /** Window (ms) for the ticket limit. Default 24 hours. */
+  ticketLimitWindowMs: posInt(process.env.MODMAIL_TICKET_LIMIT_HOURS, 24) * 60 * 60 * 1000,
+  /** How long the "Send this to the staff?" confirmation stays clickable. */
+  confirmTimeoutMs: posInt(process.env.MODMAIL_CONFIRM_SECONDS, 300) * 1000,
 };

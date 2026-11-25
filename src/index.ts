@@ -21,13 +21,17 @@ const client = new SapphireClient({
     GatewayIntentBits.MessageContent,
     // Non-privileged: Discord AutoMod hits feed the automod Spam rule.
     GatewayIntentBits.AutoModerationExecution,
+    // Modmail: members DM the bot to reach staff (src/listeners/modmailDm.ts).
+    GatewayIntentBits.DirectMessages,
   ],
   // Leave events for members not in the cache (most of a 41k-member server)
   // are only emitted as partials; without these they are silently dropped.
   // Partials.Message: deletes/edits of messages the bot never cached (or lost
   // on restart) still arrive, so the message log can record them as
   // "content unavailable" instead of silently missing them.
-  partials: [Partials.GuildMember, Partials.User, Partials.Message],
+  // Partials.Channel: DM channels are never cached up front, so without it the
+  // first DM from a member (modmail) is dropped.
+  partials: [Partials.GuildMember, Partials.User, Partials.Message, Partials.Channel],
   // The message cache is what lets the edit/delete log show old text. PRIVACY.md
   // promises it is held in memory for at most 24 hours: keep at most 200 per
   // channel, and every hour drop anything created more than 23 hours ago, so

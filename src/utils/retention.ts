@@ -1,4 +1,5 @@
 import { container } from '@sapphire/framework';
+import { modmailConfig } from './config';
 import { getPrisma } from './db';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -12,6 +13,12 @@ export const RETENTION = {
   analyticsDays: 90,
   /** Audit trail of moderation actions taken through the bot. */
   moderationActionDays: 365,
+  /**
+   * Closed modmail tickets with their full transcripts, counted from the
+   * close. MODMAIL_RETENTION_DAYS, default 365. Expired modmail blocks are
+   * deleted as soon as the sweep sees them.
+   */
+  modmailDays: modmailConfig.retentionDays,
 } as const;
 
 /** Delete rows past their retention period. No-op without a database. */
@@ -34,6 +41,24 @@ export async function pruneExpiredData(now = Date.now()): Promise<void> {
       );
   } catch (error) {
     container.logger.error('Retention: pruning expired data failed:', error);
+  }
+
+  // Modmail: closed tickets past retention (messages go with them via the
+  // ON DELETE CASCADE foreign key), and blocks that have expired.
+  const modmailCutoff = new Date(now - RETENTION.modmailDays * DAY_MS);
+  try {
+    const [tickets, blocks] = await Promise.all([
+      prisma.modmailTicket.deleteMany({
+        where: { status: 'closed', closedAt: { lt: modmailCutoff } },
+      }),
+      prisma.modmailBlock.deleteMany({ where: { expiresAt: { lt: new Date(now) } } }),
+    ]);
+    if (tickets.count + blocks.count > 0)
+      container.logger.info(
+        `Retention: pruned ${tickets.count} closed modmail ticket(s) with their transcripts and ${blocks.count} expired modmail block(s).`
+      );
+  } catch (error) {
+    container.logger.error('Retention: pruning modmail data failed:', error);
   }
 }
 
