@@ -294,3 +294,30 @@ export const seedScamKeywords = (() => {
   const override = idList(process.env.AUTOMOD_SCAM_KEYWORDS).map((k) => k.toLowerCase());
   return override.length > 0 ? override : DEFAULT_SCAM_KEYWORDS;
 })();
+
+// --- Moderation commands ---
+// /warn, /warnings, /delwarn, /timeout, /untimeout, /kick, /ban, /unban, /purge.
+// The commands themselves are always registered (gated by Discord permissions);
+// these settings only control where actions are logged and warn escalation.
+
+/**
+ * Channel where every moderation-command action is posted as an embed. Falls
+ * back to MOD_LOG_CHANNEL_ID (the automod console) when unset; when neither
+ * is set, actions are only recorded in the database (if any).
+ */
+export const modActionLogChannelId =
+  process.env.MOD_ACTION_LOG_CHANNEL_ID || MOD_LOG_CHANNEL_ID;
+
+/**
+ * Warn escalation: when a user's active (non-revoked) warnings within the
+ * window reach `warnTimeoutThreshold`, /warn also times them out. Off unless
+ * WARN_TIMEOUT_THRESHOLD is set. Needs a database (warnings are counted there).
+ */
+export const warnEscalationConfig = {
+  /** Active warnings in the window that trigger a timeout; 0 = off. */
+  threshold: posInt(process.env.WARN_TIMEOUT_THRESHOLD, 0),
+  /** Timeout length, as a duration string (10m, 1h, 1d). Parsed by the command. */
+  duration: process.env.WARN_TIMEOUT_DURATION ?? '1h',
+  /** Only warnings newer than this many days count. Default 30. */
+  windowDays: posInt(process.env.WARN_TIMEOUT_WINDOW_DAYS, 30),
+};

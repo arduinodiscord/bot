@@ -430,20 +430,26 @@ export async function deleteIncidentMessages(
   return done + results.filter(Boolean).length;
 }
 
-/** Best-effort audit log of a moderation action (no-op without a database). */
+/**
+ * Best-effort audit log of a moderation action (no-op without a database).
+ * Resolves to the new row's id, or null when nothing was stored.
+ */
 export async function logModerationAction(
   moderatorId: string,
   targetId: string,
   action: string,
   reason: string
-): Promise<void> {
+): Promise<string | null> {
   const prisma = getPrisma();
-  if (!prisma) return;
+  if (!prisma) return null;
   try {
-    await prisma.moderationAction.create({
+    const row = await prisma.moderationAction.create({
       data: { moderatorId, targetId, action, reason },
+      select: { id: true },
     });
+    return row.id;
   } catch (error) {
     container.logger.error('Logging moderation action failed:', error);
+    return null;
   }
 }

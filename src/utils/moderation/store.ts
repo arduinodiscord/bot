@@ -1,0 +1,77 @@
+import type { PrismaClient } from '@prisma/client';
+import type { HistoryRow } from './embeds';
+
+/** Most rows /warnings fetches; more than fit in one embed anyway. */
+export const HISTORY_FETCH_LIMIT = 50;
+
+const HISTORY_SELECT = {
+  id: true,
+  time: true,
+  moderatorId: true,
+  action: true,
+  reason: true,
+  revokedAt: true,
+  revokedBy: true,
+} as const;
+
+/** A user's moderation history, newest first, with totals. */
+export async function fetchHistory(
+  prisma: PrismaClient,
+  targetId: string
+): Promise<{ rows: HistoryRow[]; total: number; activeWarnings: number }> {
+  const [rows, total, activeWarnings] = await Promise.all([
+    prisma.moderationAction.findMany({
+      where: { targetId },
+      orderBy: { time: 'desc' },
+      take: HISTORY_FETCH_LIMIT,
+      select: HISTORY_SELECT,
+    }),
+    prisma.moderationAction.count({ where: { targetId } }),
+    prisma.moderationAction.count({
+      where: { targetId, action: 'warn', revokedAt: null },
+    }),
+  ]);
+  return { rows, total, activeWarnings };
+}
+
+/** Active (non-revoked) warnings for a user given at or after `since`. */
+export function countActiveWarnings(
+  prisma: PrismaClient,
+  targetId: string,
+  since: Date
+): Promise<number> {
+  return prisma.moderationAction.count({
+    where: { targetId, action: 'warn', revokedAt: null, time: { gte: since } },
+  });
+}
+
+/** A warning id as typed: the 8-character short form or the full UUID. */
+export const WARNING_ID_PATTERN = /^[0-9a-f-]{6,36}$/i;
+
+/** Warnings whose id starts with the given prefix (at most 2, to spot ambiguity). */
+export function findWarnings(
+  prisma: PrismaClient,
+  idPrefix: string
+): Promise<(HistoryRow & { targetId: string })[]> {
+  return prisma.moderationAction.findMany({
+    where: { action: 'warn', id: { startsWith: idPrefix.toLowerCase() } },
+    take: 2,
+    select: { ...HISTORY_SELECT, targetId: true },
+  });
+}
+
+/**
+ * Mark a warning revoked. Only succeeds if it isn't already revoked, so two
+ * moderators revoking at once can't both "win". Returns whether it changed.
+ */
+export async function revokeWarning(
+  prisma: PrismaClient,
+  id: string,
+  revokedBy: string
+): Promise<boolean> {
+  const result = await prisma.moderationAction.updateMany({
+    where: { id, action: 'warn', revokedAt: null },
+    data: { revokedAt: new Date(), revokedBy },
+  });
+  return result.count > 0;
+}

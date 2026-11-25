@@ -72,12 +72,18 @@ model ScamKeyword {
   updatedAt DateTime @updatedAt @db.Timestamptz(6)
 }
 
-/// Audit trail of automod-related moderation actions.
+/// Audit trail of moderation actions: automod console buttons and the
+/// moderation slash commands (/warn, /timeout, /ban, ...). A revoked warning
+/// (/delwarn) is kept and marked with revokedAt/revokedBy rather than deleted.
 model ModerationAction {
-  id          String   @id @default(uuid())
-  time        DateTime @default(now()) @db.Timestamptz(6)
-  moderatorId String   @db.VarChar
-  targetId    String   @db.VarChar
-  action      String   @db.VarChar
-  reason      String?  @db.VarChar
+  id          String    @id @default(uuid())
+  time        DateTime  @default(now()) @db.Timestamptz(6)
+  moderatorId String    @db.VarChar
+  targetId    String    @db.VarChar
+  action      String    @db.VarChar
+  reason      String?   @db.VarChar
+  revokedAt   DateTime? @db.Timestamptz(6)
+  revokedBy   String?   @db.VarChar
+
+  @@index([targetId, time])
 }
