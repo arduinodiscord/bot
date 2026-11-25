@@ -33,7 +33,7 @@ When the bot flags something, it posts an alert to a private moderator channel *
 
 ### Members (Server Members)
 
-The bot receives join, leave and member-update events so moderators can see new and departing members in a private staff log. Join events are also used to spot raid waves, where many new or very young accounts join in a short window, and to alert moderators. The log can include the account's creation date and which invite was used to join. Nickname and role changes are logged to the same private staff channels for moderation accountability.
+The bot receives join, leave and member-update events so moderators can see new and departing members in a private staff log. Join events are also used to spot raid waves, where many new or very young accounts join in a short window, and to alert moderators. The log can include the account's creation date and which invite was used to join. Changes to nicknames, roles, usernames and display names, and timeouts being applied or lifted, are logged to private staff channels for moderation accountability. If the staff enable a minimum account age, accounts younger than that are flagged in the join log, and can be removed from the server automatically.
 
 The bot may also use your account age and the date you joined the server when judging whether a post looks like spam. Brand-new accounts are a common source of scam posts.
 
