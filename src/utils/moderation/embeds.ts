@@ -11,7 +11,9 @@ export type ModAction =
   | 'kick'
   | 'ban'
   | 'unban'
-  | 'purge';
+  | 'purge'
+  | 'modmail-block'
+  | 'modmail-unblock';
 
 /**
  * Display names for every `action` value in ModerationAction, including the
@@ -30,6 +32,19 @@ const ACTION_LABEL: Record<string, string> = {
   confirmscam: 'Confirmed scam (automod)',
   delete: 'Messages deleted (automod)',
   dismiss: 'Marked not spam (automod)',
+  'automod-timeout': 'Timeout (automod rule)',
+  'automod-kick': 'Kick (automod, repeated spam)',
+  'automod-delete': 'Message deleted (automod rule)',
+  'automod-violation:spam': 'Spam violation (automod)',
+  'automod-rule-timeout': 'Timeout (automod alert)',
+  'automod-rule-ban': 'Ban (automod alert)',
+  'automod-rule-dismiss': 'Marked not a violation (automod)',
+  'raid-kick': 'Kick (join raid)',
+  'raid-dismiss': 'Join raid alert dismissed',
+  'raid-raise-verification': 'Verification raised (join raid)',
+  'raid-restore-verification': 'Verification restored (join raid)',
+  'modmail-block': 'Blocked from modmail',
+  'modmail-unblock': 'Unblocked from modmail',
 };
 
 export const actionLabel = (action: string): string =>
@@ -44,6 +59,8 @@ const ACTION_COLOR: Record<ModAction, number> = {
   ban: 0xe03131, // red
   unban: 0x2f9e44,
   purge: 0x868e96, // grey
+  'modmail-block': 0xe8590c,
+  'modmail-unblock': 0x2f9e44,
 };
 
 /** Short, typeable form of a ModerationAction id (a UUID). */

@@ -16,6 +16,8 @@ import type { PrismaClient } from '@prisma/client';
 import { SERVER_ID, modmailConfig } from '../config';
 import { getPrisma } from '../db';
 import { clip } from '../moderation/embeds';
+import { postModActionLog } from '../moderation/actions';
+import { logModerationAction } from '../automod/console';
 import { fetchHistory } from '../moderation/store';
 import { isBlockActive, type BlockRecord } from './blocks';
 import {
@@ -744,6 +746,7 @@ export async function blockUser(
     expiresAt: input.expiresAt,
   });
   pendingOpens.take(input.userId);
+  await recordBlockAction(client, 'modmail-block', input.userId, input.by.id, input.reason, input.expiresAt);
   const open = await store.findOpenTicketByUser(prisma, input.userId);
   if (open)
     await systemLine(
@@ -757,6 +760,21 @@ export async function blockUser(
   return block;
 }
 
+/** Put a modmail block/unblock in the member's moderation history and the mod-action log. */
+async function recordBlockAction(
+  client: Client,
+  action: 'modmail-block' | 'modmail-unblock',
+  userId: string,
+  moderatorId: string,
+  reason: string | null,
+  expiresAt: Date | null
+): Promise<void> {
+  const until = expiresAt ? `until ${expiresAt.toISOString()}` : action === 'modmail-block' ? 'permanent' : '';
+  const stored = [reason, until].filter(Boolean).join(' — ');
+  const recordId = await logModerationAction(moderatorId, userId, action, stored);
+  await postModActionLog(client, { action, moderatorId, targetId: userId, reason, recordId });
+}
+
 /** Lift a block. Returns false when the member wasn't blocked. */
 export async function unblockUser(
   client: Client,
@@ -765,6 +783,7 @@ export async function unblockUser(
   const prisma = requireDb();
   const removed = await store.deleteBlock(prisma, input.userId);
   if (!removed) return false;
+  await recordBlockAction(client, 'modmail-unblock', input.userId, input.by.id, null, null);
   const open = await store.findOpenTicketByUser(prisma, input.userId);
   if (open) await systemLine(client, open, `<@${input.by.id}> unblocked this user.`);
   return true;
