@@ -374,3 +374,128 @@ export const joinRaidConfig = {
   minAccountAgeAction:
     process.env.RAID_MIN_ACCOUNT_AGE_ACTION === 'kick' ? ('kick' as const) : ('alert' as const),
 };
+
+// --- Automod rules (YAGPDB replacement) ---
+
+/** Parse a non-negative integer (0 allowed, e.g. "off"), falling back to a default. */
+const nonNegInt = (value: string | undefined, fallback: number): number => {
+  const parsed = Number(value);
+  return value !== undefined && Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : fallback;
+};
+
+/** What a rule does when it fires. */
+export type RuleAction = 'delete' | 'notice' | 'alert' | 'dm' | 'timeout' | 'violation';
+const RULE_ACTIONS: readonly RuleAction[] = ['delete', 'notice', 'alert', 'dm', 'timeout', 'violation'];
+
+/**
+ * Parse an action list such as "delete+notice" or "delete,alert,timeout".
+ * Unknown words are ignored; "none" means the rule only detects (does nothing).
+ */
+export const parseRuleActions = (value: string | undefined, fallback: RuleAction[]): Set<RuleAction> => {
+  if (value === undefined) return new Set(fallback);
+  return new Set(
+    value
+      .toLowerCase()
+      .split(/[\s+,]+/)
+      .filter((a): a is RuleAction => (RULE_ACTIONS as readonly string[]).includes(a))
+  );
+};
+
+/** Rule ids of the text automod. `spam` is the composite YAGPDB "Spam" rule. */
+export type AutomodRuleId = 'spam' | 'softblock' | 'words' | 'mentions' | 'caps' | 'emoji' | 'newlines';
+
+export interface AutomodRuleConfig {
+  enabled: boolean;
+  actions: Set<RuleAction>;
+}
+
+/** AUTOMOD_<ID>_ENABLED / AUTOMOD_<ID>_ACTIONS for one rule. */
+const ruleEnv = (id: AutomodRuleId, actions: RuleAction[]): AutomodRuleConfig => {
+  const key = id.toUpperCase();
+  return {
+    enabled: process.env[`AUTOMOD_${key}_ENABLED`] !== 'false',
+    actions: parseRuleActions(process.env[`AUTOMOD_${key}_ACTIONS`], actions),
+  };
+};
+
+/**
+ * Text automod rules, replacing YAGPDB's automod. Defaults reproduce the
+ * server's YAGPDB setup: the composite "Spam" rule deletes, records a "spam"
+ * violation, DMs and times the user out for 3h and alerts moderators; three
+ * spam violations within 48h kick. "Soft Block" silently deletes heading-only
+ * messages. The extras YAGPDB didn't have (mentions, caps, emoji, newlines)
+ * only delete with a short self-deleting notice. Banned words are supported
+ * but the list is empty by default.
+ */
+export const automodRulesConfig = {
+  /** Master switch for the text rules (they also need MOD_LOG_CHANNEL_ID). */
+  enabled: process.env.AUTOMOD_RULES_ENABLED !== 'false',
+  /** Channels (or thread parents) the text rules never act in. */
+  ignoreChannelIds: idList(process.env.AUTOMOD_RULES_IGNORE_CHANNEL_IDS),
+
+  rules: {
+    spam: ruleEnv('spam', ['delete', 'dm', 'timeout', 'violation', 'alert']),
+    softblock: ruleEnv('softblock', ['delete']),
+    words: ruleEnv('words', ['delete', 'notice', 'alert']),
+    mentions: ruleEnv('mentions', ['delete', 'notice']),
+    caps: ruleEnv('caps', ['delete', 'notice']),
+    emoji: ruleEnv('emoji', ['delete', 'notice']),
+    newlines: ruleEnv('newlines', ['delete', 'notice']),
+  } satisfies Record<AutomodRuleId, AutomodRuleConfig>,
+
+  /** Which triggers of the composite Spam rule are active (each on unless "false"). */
+  spamTriggers: {
+    /** Discord's own AutoMod fired (any rule). */
+    native: process.env.AUTOMOD_SPAM_NATIVE !== 'false',
+    /** Lookalike Discord/Steam domains and the downloaded phishing list. */
+    phishing: process.env.AUTOMOD_SPAM_PHISHING !== 'false',
+    /** Invites to other servers. */
+    invites: process.env.AUTOMOD_SPAM_INVITES !== 'false',
+    /** An invite in a joining member's username / display name. */
+    joinName: process.env.AUTOMOD_SPAM_JOIN_NAME !== 'false',
+    /** The same message repeated in one channel. */
+    duplicates: process.env.AUTOMOD_SPAM_DUPLICATES !== 'false',
+    /** Masked links whose text shows a different domain than they open. */
+    maskedLinks: process.env.AUTOMOD_SPAM_MASKED_LINKS !== 'false',
+    /** Staff-managed website denylist. */
+    denylist: process.env.AUTOMOD_SPAM_DENYLIST !== 'false',
+  },
+
+  /** Spam timeout length. Default 180 minutes (the YAGPDB setting). */
+  spamTimeoutMs: posInt(process.env.AUTOMOD_SPAM_TIMEOUT_MINUTES, 180) * 60_000,
+  /** Spam violations within the window that trigger a kick. 0 disables. Default 3. */
+  spamKickThreshold: nonNegInt(process.env.AUTOMOD_SPAM_KICK_THRESHOLD, 3),
+  /** Window for counting spam violations. Default 2880 minutes (48h). */
+  spamKickWindowMs: posInt(process.env.AUTOMOD_SPAM_KICK_WINDOW_MINUTES, 2880) * 60_000,
+
+  /** Identical messages (same channel) within the window that count as spam. Default 4. */
+  duplicateThreshold: posInt(process.env.AUTOMOD_DUPLICATE_THRESHOLD, 4),
+  /** Duplicate window. Default 30s. */
+  duplicateWindowMs: posInt(process.env.AUTOMOD_DUPLICATE_WINDOW_MS, 30_000),
+
+  /** Invite codes always allowed (besides invites that resolve to this server). */
+  inviteAllowCodes: idList(process.env.AUTOMOD_INVITE_ALLOW_CODES),
+  /** Optional public phishing-domain list to download (text, hosts file or JSON). Unset = off. */
+  phishingListUrl: process.env.AUTOMOD_PHISHING_LIST_URL ?? '',
+  /** How often to refresh the downloaded phishing list. Default 6h. */
+  phishingListRefreshMs: posInt(process.env.AUTOMOD_PHISHING_LIST_REFRESH_HOURS, 6) * 60 * 60_000,
+
+  /** Unique user/role mentions in one message that trip the mentions rule. Default 5. */
+  mentionThreshold: posInt(process.env.AUTOMOD_MENTION_THRESHOLD, 5),
+  /** Letters (outside code) a message needs before the caps ratio is judged. Default 20. */
+  capsMinLetters: posInt(process.env.AUTOMOD_CAPS_MIN_LETTERS, 20),
+  /** Uppercase share of those letters that trips the caps rule. Default 75%. */
+  capsPct: posInt(process.env.AUTOMOD_CAPS_PCT, 75),
+  /** Emoji in one message that trip the emoji rule. Default 15. */
+  emojiThreshold: posInt(process.env.AUTOMOD_EMOJI_THRESHOLD, 15),
+  /** Lines (outside code blocks) that trip the newlines rule. Default 40. */
+  lineThreshold: posInt(process.env.AUTOMOD_LINE_THRESHOLD, 40),
+  /** Blank lines (outside code blocks) that trip the newlines rule. Default 10. */
+  blankLineThreshold: posInt(process.env.AUTOMOD_BLANK_LINE_THRESHOLD, 10),
+  /** How long the in-channel notice stays before deleting itself. Default 10s. */
+  noticeMs: posInt(process.env.AUTOMOD_NOTICE_SECONDS, 10) * 1000,
+
+  /** Env seed lists, merged with the staff-managed lists from the database. */
+  seedBannedWords: idList(process.env.AUTOMOD_BANNED_WORDS),
+  seedBlockedDomains: idList(process.env.AUTOMOD_BLOCKED_DOMAINS),
+};

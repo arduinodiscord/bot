@@ -87,3 +87,18 @@ model ModerationAction {
 
   @@index([targetId, time])
 }
+
+/// Staff-curated automod text-rule lists (never the messages that matched them).
+/// `type` is "word" (banned word/phrase), "domain" (website denylist, subdomains
+/// included) or "invite-allow" (invite code always allowed). `matchMode` is
+/// "word" | "substring" for words, "domain" for domains, "exact" for invites.
+model AutomodFilter {
+  id        Int      @id @default(autoincrement())
+  type      String   @db.VarChar
+  value     String   @db.VarChar
+  matchMode String   @default("word") @db.VarChar
+  addedBy   String   @db.VarChar
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([type, value])
+}

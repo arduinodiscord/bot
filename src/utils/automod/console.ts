@@ -317,7 +317,7 @@ export async function timeoutMember(
  * Whether a member is exempt from automod enforcement: staff (Manage Messages)
  * or any configured immune role.
  */
-function isAutomodImmune(member: GuildMember): boolean {
+export function isAutomodImmune(member: GuildMember): boolean {
   if (member.permissions.has(PermissionFlagsBits.ManageMessages)) return true;
   return automodConfig.immuneRoleIds.some((id) => member.roles.cache.has(id));
 }
