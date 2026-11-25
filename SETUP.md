@@ -162,6 +162,7 @@ Logged in as Arduino Bot#0000 (...)
 Build: <sha> (built <date>)
 Startup check: OK (guild Arduino, all configured channels and permissions present).
 Database connection success
+Database: encrypted at rest (pg_tde; 44 tables and indexes, WAL included)
 Automod: loaded 0 signature(s) and 0 perceptual hash(es) from the blocklist (...)
 Automod: learning mode ACTIVE (...)
 ```
@@ -240,6 +241,35 @@ For example, promoting from a beta/test application to the production one, or vi
 The bot enforces the retention periods in [PRIVACY.md](PRIVACY.md) itself: a daily sweep (started at login, `src/utils/retention.ts`) deletes join/leave analytics older than 90 days, moderation-action records older than 365 days, and closed modmail tickets (with their transcripts) after `MODMAIL_RETENTION_DAYS` (default 365). It needs no configuration, but only runs while the bot does.
 
 Container logs contain user and channel IDs, so `docker-compose.yml` rotates the bot's logs with the `json-file` driver (5 files × 10 MB, oldest overwritten). Don't move the bot service to a log driver that archives indefinitely without updating PRIVACY.md.
+
+
+---
+
+## 8a. Encryption at rest
+
+The database is encrypted at rest. `docker-compose.yml` builds Postgres 18 with Percona's **pg_tde** extension (`docker/postgres/`), and a fresh install sets it up automatically on first start:
+
+- **Encrypted:** every table, its indexes and TOAST data, and the WAL. The bot logs `Database: encrypted at rest (pg_tde; N tables and indexes, WAL included)` at startup, or a warning/error if anything is not covered.
+- **Not encrypted:** PostgreSQL's system catalogs (table and column names, sizes). pg_tde does not encrypt those. The one catalog that would hold samples of our data, the planner statistics, is kept empty: column statistics are switched off for every table (migration `20261125050000_no_column_statistics`, re-applied at every start).
+- **The key** is in its own volume, `arduino-bot_pgkeys`, separate from the data volume `arduino-bot_pgdata-encrypted`. A copy of the data volume, a disk snapshot or a stolen backup is unreadable without it. It does not protect against someone with root on the running server, who can read both.
+
+**Back up the key off the server, once, right after the first start.** Without it the database cannot be read, ever:
+
+```bash
+docker run --rm -v arduino-bot_pgkeys:/keys:ro alpine cat /keys/pg_tde.keyring | base64
+```
+
+Store the output in the staff password manager, not on the VPS. To restore it into a new key volume: `base64 -d` it back into `pg_tde.keyring` in that volume, owned by uid 26 with mode 600.
+
+**Backups are encrypted too.** RELEASING.md pipes `pg_dump` through `openssl enc -aes-256-cbc -pbkdf2` with a backup key created once:
+
+```bash
+(umask 077; openssl rand -base64 48 > /home/$USER/.arduino-bot-backup.key)
+```
+
+Keep a copy of that key in the password manager as well. Never leave an unencrypted `pg_dump` on disk.
+
+**Existing installs** (data in the old unencrypted `arduino-bot_pgdata` volume): follow "One-time upgrade" in [RELEASING.md](RELEASING.md). `scripts/migrate-db-to-encrypted.sh` moves the data, checks every table row for row, and verifies that everything is encrypted. The old volume is left untouched until you remove it.
 
 ---
 

@@ -40,14 +40,20 @@ services:
     command: sh -c "node_modules/.bin/prisma migrate deploy && exec node dist/src/index.js"
 
   db:
-    image: postgres:16-alpine
+    # Postgres 18 with encryption at rest (Percona pg_tde): every table, index
+    # and the WAL are encrypted. See docker/postgres/ and SETUP.md.
+    build: ./docker/postgres
+    image: arduino-bot-db:18
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-arduino}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-arduino}
       POSTGRES_DB: ${POSTGRES_DB:-arduino}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata-encrypted:/data/db
+      # The encryption key, kept apart from the data volume. Back it up
+      # separately: without it the database cannot be read.
+      - pgkeys:/keys
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-arduino}']
       interval: 5s
@@ -55,4 +61,8 @@ services:
       retries: 5
 
 volumes:
+  pgdata-encrypted:
+  pgkeys:
+  # Pre-encryption Postgres 16 data. Only read by
+  # scripts/migrate-db-to-encrypted.sh; remove it once the move is verified.
   pgdata:

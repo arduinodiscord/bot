@@ -40,7 +40,7 @@ Co-Authored-By: Claude <noreply@anthropic.com>
 
 **Configuration:** `src/utils/config.ts`; every feature self-disables until configured, only `BOT_TOKEN` is required. Non-secret settings are moving to a live-updatable settings store.
 
-**Database:** Optional Postgres via Prisma 7 with the `@prisma/adapter-pg` driver adapter. `src/utils/db.ts` exports a Prisma client (or `null` when `DATABASE_URL` is unset). Automod runs in-memory without a DB; the blocklist, moderation history (warnings), automod filter lists and analytics persist when present. **Modmail requires it.** Schema: `prisma/schema.prisma`. Retention sweep: `src/utils/retention.ts`.
+**Database:** Postgres via Prisma 7 with the `@prisma/adapter-pg` driver adapter; `src/utils/db.ts` exports a Prisma client (or `null` when `DATABASE_URL` is unset). Compose runs Postgres 18 with Percona pg_tde (`docker/postgres/`): tables, indexes and WAL are encrypted at rest, the key lives in the `pgkeys` volume, and column statistics are disabled so no data samples reach the unencrypted catalogs (`src/utils/dbEncryption.ts`, checked and logged at startup). Never leave an unencrypted dump on disk: backups go through `openssl` (RELEASING.md). Modmail and the settings store require the database. Schema: `prisma/schema.prisma`. Retention sweep: `src/utils/retention.ts`.
 
 **Startup check** (`src/utils/startupCheck.ts`): logs missing guild/channel permissions for configured channels (incl. Kick Members, Manage Server). Modmail checks its own channels in `src/listeners/modmailReady.ts`.
 

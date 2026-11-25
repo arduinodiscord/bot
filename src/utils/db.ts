@@ -2,6 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { container } from '@sapphire/framework';
 import { DATABASE_URL } from './config';
+import { checkDatabaseEncryption } from './dbEncryption';
 
 /**
  * The Prisma client, or `null` when no database is configured. The bot is
@@ -35,6 +36,7 @@ export async function initDatabase(): Promise<void> {
     await client.$connect();
     prisma = client;
     container.logger.info('Database connection success');
+    await checkDatabaseEncryption(client);
   } catch (error) {
     container.logger.error(
       'Database connection failed — continuing without persistence.',
