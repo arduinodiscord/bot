@@ -29,7 +29,9 @@ This processing happens **in memory**. For cross-channel and cross-account compa
 
 So that moderators can review content that was changed or removed (for example a scam link edited in after posting, or a message deleted to hide abuse), the bot holds recent messages **in memory** for up to 24 hours. When a message is edited or deleted, the bot posts the earlier text, and the new text for an edit, to a private moderator channel **inside Discord**. The in-memory copy is then discarded. It is never written to a database or to disk, and it is lost whenever the bot restarts.
 
-When the bot flags something, it posts an alert to a private moderator channel **inside Discord**. The alert can include a preview of the flagged image and any text detected in it, so moderators can review it.
+When the bot flags something, it posts an alert to a private moderator channel **inside Discord**. The alert can include a preview of the flagged image, any text detected in it, and an excerpt of the flagged message, so moderators can review it. Depending on the rule, the bot may delete the message, time you out, or show a short notice in the channel. When Discord's own AutoMod blocks one of your messages, the bot treats that as a spam hit too.
+
+To recognise phishing links, the bot can download a public list of known phishing domains. Nothing about your messages is sent to get it.
 
 ### Members (Server Members)
 
@@ -49,6 +51,8 @@ We run the database ourselves. It is not shared with any third party.
 |---|---|---|
 | Fingerprints of images a moderator **confirmed as scam or spam**, or marked as safe. A fingerprint is file size, image dimensions, and a 64-bit perceptual hash, with the moderator's ID. It is not the image, and the image cannot be rebuilt from it. | Recognise the same scam image when it is posted again. | Until a moderator removes it. |
 | Individual words read from images a moderator confirmed as scams (e.g. "airdrop", "withdraw"), not linked to any user. | Improve scam-word detection. | Until a moderator removes them. |
+| Automatic spam violations: user ID, time, and which rule matched (never the message itself). | Repeated spam within 48 hours leads to removal from the server. | 1 year, but only the last 48 hours count. |
+| Word, website, and invite lists maintained by moderators, with the ID of the moderator who added each entry. Not linked to any member. | Filtering scams and spam. | Until a moderator removes them. |
 | Moderation actions taken through the bot, including warnings: moderator ID, the target (a user ID, or a channel ID for a message purge), the action, and the reason (which can include a timeout duration). If a warning is revoked, who revoked it and when. | Accountability, warning history for repeat offences, and appeal review. | 1 year. |
 | Member join and leave events: user ID and time. | Detecting raid waves and understanding server growth. | 90 days. |
 
