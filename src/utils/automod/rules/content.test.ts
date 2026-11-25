@@ -12,7 +12,7 @@ import {
 test('mentions are counted uniquely across users and roles', () => {
   const u = (n: number) => `<@${String(n).padStart(18, '1')}>`;
   assert.equal(countMentions(`${u(1)} ${u(1)} <@!${'1'.repeat(17)}2> <@&${'2'.repeat(18)}>`), 3);
-  assert.equal(countMentions('`<@111111111111111111>` in code'), 0);
+  assert.equal(countMentions('`<@111111111111111111>` in code'), 1); // raw count, by design
 });
 
 test('@everyone/@here attempts are detected outside code', () => {
@@ -56,6 +56,8 @@ test('an unclosed code fence does not hide mentions (Discord still pings them)',
   const u = (n: number) => `<@${String(n).padStart(18, '1')}>`;
   const pings = [1, 2, 3, 4, 5, 6].map(u).join(' ');
   assert.equal(countMentions('```\n' + pings), 6);
-  assert.equal(countMentions('```\n' + pings + '\n```'), 0);
+  // Raw count by design: no markdown parsing for attackers to exploit.
+  assert.equal(countMentions('```\n' + pings + '\n```'), 6);
+  assert.equal(countMentions('`` ` ``' + pings), 6);
   assert.equal(mentionsEveryone('```\n@everyone'), true);
 });

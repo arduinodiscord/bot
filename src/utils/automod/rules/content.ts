@@ -11,10 +11,15 @@
 export const stripCode = (text: string): string =>
   text.replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ');
 
-/** Unique user and role mentions written in the message. */
+/**
+ * Unique user and role mentions written in the message. Counted on the RAW
+ * text on purpose: any mismatch between a local markdown parser and Discord's
+ * (unclosed fences, nested backticks) would let pings through, while a false
+ * positive here only costs a deleted message and a notice.
+ */
 export function countMentions(text: string): number {
   const ids = new Set<string>();
-  for (const m of stripCode(text).matchAll(/<@(!|&)?(\d{15,25})>/g)) ids.add(`${m[1] === '&' ? 'r' : 'u'}${m[2]}`);
+  for (const m of text.matchAll(/<@(!|&)?(\d{15,25})>/g)) ids.add(`${m[1] === '&' ? 'r' : 'u'}${m[2]}`);
   return ids.size;
 }
 
