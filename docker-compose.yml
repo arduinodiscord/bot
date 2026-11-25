@@ -176,6 +176,16 @@ services:
       AUTOMOD_BLANK_LINE_THRESHOLD: ${AUTOMOD_BLANK_LINE_THRESHOLD:-}
       AUTOMOD_NOTICE_SECONDS: ${AUTOMOD_NOTICE_SECONDS:-}
 
+      # ── Modmail (needs the database) ────────────────────────────────────
+      MODMAIL_CHANNEL_ID: ${MODMAIL_CHANNEL_ID:-}
+      MODMAIL_LOG_CHANNEL_ID: ${MODMAIL_LOG_CHANNEL_ID:-}
+      MODMAIL_PING_ROLE_ID: ${MODMAIL_PING_ROLE_ID:-}
+      MODMAIL_STAFF_ROLE_IDS: ${MODMAIL_STAFF_ROLE_IDS:-}
+      MODMAIL_RETENTION_DAYS: ${MODMAIL_RETENTION_DAYS:-}
+      MODMAIL_TICKET_LIMIT: ${MODMAIL_TICKET_LIMIT:-}
+      MODMAIL_TICKET_LIMIT_HOURS: ${MODMAIL_TICKET_LIMIT_HOURS:-}
+      MODMAIL_CONFIRM_SECONDS: ${MODMAIL_CONFIRM_SECONDS:-}
+
     # Migrate the database schema, then start the bot. `exec` replaces the
     # shell with node so stop signals are delivered to the bot, not to sh.
     # No healthcheck: the bot exposes no port, and "process is running" is
