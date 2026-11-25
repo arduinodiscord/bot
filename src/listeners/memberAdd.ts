@@ -5,7 +5,19 @@ import {
   time,
   type GuildMember,
 } from 'discord.js';
-import { JOIN_LEAVE_LOG_CHANNEL_ID } from '../utils/config';
+import {
+  JOIN_LEAVE_LOG_CHANNEL_ID,
+  MOD_LOG_CHANNEL_ID,
+  joinRaidConfig,
+} from '../utils/config';
+import {
+  accountAgeGate,
+  buildRaidAlertPayload,
+  joinRaidTracker,
+  type AgeGateResult,
+  type RaidWave,
+} from '../utils/automod/joinRaid';
+import { logModerationAction } from '../utils/automod/console';
 import { getInviteUses, setInviteUses } from '../utils/inviteCache';
 import { getPrisma } from '../utils/db';
 import universalEmbed from '../utils/embed';
@@ -19,7 +31,57 @@ export class MemberAddListener extends Listener {
   public async run(member: GuildMember) {
     if (!isHomeGuild(member.guild.id)) return;
     await this.recordAnalytics(member.id);
-    await this.logJoin(member);
+    this.trackRaid(member);
+    const gate = await this.applyAgeGate(member);
+    await this.logJoin(member, gate);
+  }
+
+  /** Feed the join into the raid tracker and post or refresh the alert. */
+  private trackRaid(member: GuildMember): void {
+    if (!joinRaidConfig.enabled || !MOD_LOG_CHANNEL_ID || member.user.bot) return;
+    const decision = joinRaidTracker.record({
+      userId: member.id,
+      tag: member.user.tag,
+      accountCreatedAt: member.user.createdTimestamp,
+      joinedAt: member.joinedTimestamp ?? Date.now(),
+    });
+    if (decision.action === 'alert') void sendRaidAlert(decision.wave);
+    else if (decision.action === 'update') scheduleRaidAlertUpdate(decision.wave);
+  }
+
+  /**
+   * Optional new-account gate (RAID_MIN_ACCOUNT_AGE_DAYS). Flags, and with
+   * RAID_MIN_ACCOUNT_AGE_ACTION=kick also kicks, accounts under the minimum age.
+   */
+  private async applyAgeGate(member: GuildMember): Promise<GateOutcome> {
+    const result = accountAgeGate(
+      Date.now() - member.user.createdTimestamp,
+      joinRaidConfig.minAccountAgeMs,
+      joinRaidConfig.minAccountAgeAction
+    );
+    if (result !== 'kick' || member.user.bot) return { result, kicked: false };
+
+    const reason = `New-account gate: account younger than ${minAgeDays()} days`;
+    if (!member.kickable) {
+      container.logger.warn(`Age gate: cannot kick ${member.id}: missing Kick Members or role hierarchy.`);
+      return { result, kicked: false };
+    }
+    // Best effort: tell them why, before the kick removes the shared server.
+    await member
+      .send(
+        `Your Discord account is too new to join the Arduino Discord server right now. ` +
+          `Please try again once it is at least ${minAgeDays()} days old.`
+      )
+      .catch(() => null);
+    const kicked = await member
+      .kick(reason)
+      .then(() => true)
+      .catch((error) => {
+        container.logger.warn(`Age gate: kicking ${member.id} failed:`, error);
+        return false;
+      });
+    if (kicked) await logModerationAction(container.client.user?.id ?? 'bot', member.id, 'kick', reason);
+    return { result, kicked };
   }
 
   private async recordAnalytics(memberId: string): Promise<void> {
@@ -34,7 +96,7 @@ export class MemberAddListener extends Listener {
     }
   }
 
-  private async logJoin(member: GuildMember): Promise<void> {
+  private async logJoin(member: GuildMember, gate: GateOutcome): Promise<void> {
     if (!JOIN_LEAVE_LOG_CHANNEL_ID) return;
     const channel = await container.client.channels
       .fetch(JOIN_LEAVE_LOG_CHANNEL_ID)
@@ -65,6 +127,18 @@ export class MemberAddListener extends Listener {
       .setFooter({ text: `ID: ${member.id}` })
       .setTimestamp();
 
+    if (gate.result !== 'ok')
+      embed.setColor(0xe03131).addFields({
+        name: '⚠ New account',
+        value:
+          `Account is younger than ${minAgeDays()} days.` +
+          (gate.result === 'kick'
+            ? gate.kicked
+              ? ' Kicked automatically.'
+              : ' **Could not** kick automatically (check permissions).'
+            : ''),
+      });
+
     await channel.send({ embeds: [embed] }).catch(() => null);
   }
 
@@ -89,4 +163,60 @@ export class MemberAddListener extends Listener {
     }
     return source;
   }
+}
+
+interface GateOutcome {
+  result: AgeGateResult;
+  kicked: boolean;
+}
+
+const minAgeDays = (): string => {
+  const days = (joinRaidConfig.minAccountAgeMs ?? 0) / (24 * 60 * 60 * 1000);
+  return Number.isInteger(days) ? `${days}` : days.toFixed(1);
+};
+
+/** Minimum gap between edits of one raid alert, to stay clear of rate limits. */
+const ALERT_EDIT_INTERVAL_MS = 3_000;
+/** In-flight alert sends, so updates wait for the message to exist. */
+const alertSends = new Map<string, Promise<void>>();
+const pendingEdits = new Set<string>();
+
+const raidAlertState = () => ({ raised: joinRaidTracker.raisedFromLevel !== null });
+
+async function sendRaidAlert(wave: RaidWave): Promise<void> {
+  const send = (async () => {
+    const channel = await container.client.channels.fetch(MOD_LOG_CHANNEL_ID).catch(() => null);
+    if (!channel?.isSendable()) return;
+    const message = await channel
+      .send(buildRaidAlertPayload(wave, joinRaidConfig, raidAlertState(), Date.now()))
+      .catch((error) => {
+        container.logger.error('Join raid: sending the alert failed:', error);
+        return null;
+      });
+    if (message) wave.alertMessageId = message.id;
+  })();
+  alertSends.set(wave.id, send);
+  setTimeout(() => alertSends.delete(wave.id), 24 * 60 * 60 * 1000).unref();
+  await send;
+}
+
+/**
+ * Refresh a wave's alert with the latest joins, at most once every few
+ * seconds however fast accounts arrive.
+ */
+function scheduleRaidAlertUpdate(wave: RaidWave): void {
+  if (pendingEdits.has(wave.id)) return;
+  pendingEdits.add(wave.id);
+  setTimeout(() => {
+    void (async () => {
+      pendingEdits.delete(wave.id);
+      await alertSends.get(wave.id);
+      if (!wave.alertMessageId || wave.dismissed) return;
+      const channel = await container.client.channels.fetch(MOD_LOG_CHANNEL_ID).catch(() => null);
+      if (!channel?.isTextBased()) return;
+      await channel.messages
+        .edit(wave.alertMessageId, buildRaidAlertPayload(wave, joinRaidConfig, raidAlertState(), Date.now()))
+        .catch((error) => container.logger.warn('Join raid: updating the alert failed:', error));
+    })();
+  }, ALERT_EDIT_INTERVAL_MS).unref();
 }
