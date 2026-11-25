@@ -3,9 +3,13 @@
  * emoji, newlines) and YAGPDB's "Soft Block". Pure and synchronous.
  */
 
-/** Remove fenced and inline code: code is judged by nobody's caps/newline rules. */
+/**
+ * Remove fenced and inline code: code is judged by nobody's caps/newline
+ * rules, and mentions inside code don't ping. Only COMPLETE fences count:
+ * Discord renders an unclosed ``` as plain text, so its mentions still ping.
+ */
 export const stripCode = (text: string): string =>
-  text.replace(/```[\s\S]*?(?:```|$)/g, ' ').replace(/`[^`\n]*`/g, ' ');
+  text.replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ');
 
 /** Unique user and role mentions written in the message. */
 export function countMentions(text: string): number {

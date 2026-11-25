@@ -43,7 +43,9 @@ async function resolveCached(code: string, ctx: InviteContext, now: number): Pro
 
 /** Whether one invite is allowed. Shorteners can't be resolved, so only allow-listed codes pass. */
 export async function isInviteAllowed(ref: InviteRef, ctx: InviteContext, now = Date.now()): Promise<boolean> {
-  if (isInviteCodeAllowed(ref.code)) return true;
+  // Allow-listed codes are Discord invite codes: a third-party shortener can
+  // register the same slug, so they never carry over to shortener links.
+  if (ref.kind === 'invite' && isInviteCodeAllowed(ref.code)) return true;
   if (ref.kind === 'server') return ref.guildId === ctx.homeGuildId;
   if (ref.kind === 'shortener') return false;
   if (ctx.vanityCode && ref.code.toLowerCase() === ctx.vanityCode.toLowerCase()) return true;

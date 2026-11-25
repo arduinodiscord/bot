@@ -51,3 +51,11 @@ test('soft block matches only a single-line "# " heading, like YAGPDB', () => {
   assert.ok(!isSoftBlocked('-# subtext'));
   assert.ok(!isSoftBlocked('normal message'));
 });
+
+test('an unclosed code fence does not hide mentions (Discord still pings them)', () => {
+  const u = (n: number) => `<@${String(n).padStart(18, '1')}>`;
+  const pings = [1, 2, 3, 4, 5, 6].map(u).join(' ');
+  assert.equal(countMentions('```\n' + pings), 6);
+  assert.equal(countMentions('```\n' + pings + '\n```'), 0);
+  assert.equal(mentionsEveryone('```\n@everyone'), true);
+});
