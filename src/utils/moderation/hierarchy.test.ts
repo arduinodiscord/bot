@@ -56,3 +56,8 @@ test('revokeProblem: owner, own, automod and departed issuers are allowed', () =
   assert.equal(revokeProblem({ ...r, issuerId: 'bot' }), null);
   assert.equal(revokeProblem({ ...r, issuerTop: null }), null);
 });
+
+test('revokeProblem: only the owner can revoke the owner\'s warnings, whatever their roles', () => {
+  const r = { revokerId: 'mod', issuerId: 'owner', botId: 'bot', ownerId: 'owner', revokerTop: 10, issuerTop: 0 };
+  assert.match(revokeProblem(r)!, /server owner/);
+});

@@ -80,6 +80,9 @@ export function revokeProblem(input: {
   issuerTop: number | null;
 }): string | null {
   if (input.revokerId === input.ownerId) return null;
+  // The owner outranks everyone whatever their roles (they may have none).
+  if (input.issuerId === input.ownerId)
+    return "That warning was issued by the server owner, so you can't revoke it.";
   if (input.issuerId === input.revokerId || input.issuerId === input.botId) return null;
   if (input.issuerTop === null) return null;
   if (input.issuerTop >= input.revokerTop)
