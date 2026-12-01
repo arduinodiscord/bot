@@ -43,7 +43,7 @@ export class WarnCommand extends Command {
     super(context, {
       ...options,
       name: 'warn',
-      description: 'Warn a member: records it, DMs them and logs it.',
+      description: 'Warn a member. They get a DM and the warning goes in their history.',
     });
   }
 
@@ -74,7 +74,7 @@ export class WarnCommand extends Command {
     const denied = missingPermission(
       interaction,
       PermissionFlagsBits.ModerateMembers,
-      'Moderate Members',
+      'Timeout Members',
       false
     );
     if (denied) return respond(interaction, denied);
@@ -143,7 +143,7 @@ export class WarnCommand extends Command {
     } catch (error) {
       this.container.logger.error('Moderation: counting warnings failed:', error);
       return {
-        message: "I couldn't check their warning count, so no automatic timeout was applied.",
+        message: "I couldn't check their warning count, so no automatic timeout was given.",
         timedOut: false,
         count: 0,
         duration: '',
@@ -157,7 +157,7 @@ export class WarnCommand extends Command {
         `Moderation: moderation.warnTimeoutDuration "${warnEscalationConfig.duration}" is invalid; skipping escalation.`
       );
       return {
-        message: `They have ${count} active warnings (threshold ${threshold}), but moderation.warnTimeoutDuration is invalid, so no timeout was applied.`,
+        message: `They have ${count} active warnings (limit ${threshold}), but the moderation.warnTimeoutDuration setting is invalid, so no timeout was given. A manager can fix it with /settings.`,
         timedOut: false,
         count,
         duration: '',
@@ -169,7 +169,7 @@ export class WarnCommand extends Command {
     const existingUntil = member.communicationDisabledUntilTimestamp;
     if (existingTimeoutCovers(existingUntil, Date.now(), parsed.ms))
       return {
-        message: `They have ${count} active warnings (threshold ${threshold}), but they're already timed out until ${time(Math.floor(existingUntil! / 1000), TimestampStyles.ShortDateTime)}, which is longer than ${duration}, so I left that timeout as it is.`,
+        message: `They have ${count} active warnings (limit ${threshold}). They're already timed out until ${time(Math.floor(existingUntil! / 1000), TimestampStyles.ShortDateTime)}, which is longer than ${duration}, so I left that timeout alone.`,
         timedOut: false,
         count,
         duration,
@@ -188,7 +188,7 @@ export class WarnCommand extends Command {
 
     if (!timedOut)
       return {
-        message: `They have ${count} active warnings (threshold ${threshold}), but I couldn't time them out. Check my Moderate Members permission and role position.`,
+        message: `They have ${count} active warnings (limit ${threshold}), but I couldn't time them out. Check my Timeout Members permission and role position.`,
         timedOut: false,
         count,
         duration,
@@ -203,7 +203,7 @@ export class WarnCommand extends Command {
     });
     const note = recordNote(recorded);
     return {
-      message: `They reached ${count} active warnings (threshold ${threshold}), so I timed them out for ${duration}.`,
+      message: `They reached ${count} active warnings (limit ${threshold}), so I timed them out for ${duration}.`,
       timedOut: true,
       count,
       duration,

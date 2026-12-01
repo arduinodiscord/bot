@@ -122,7 +122,7 @@ export class SayCommand extends Command {
     } catch (error) {
       this.container.logger.error('/say failed to send:', error);
       return interaction.editReply({
-        content: 'Could not send the embed. Check my permissions in that channel and the thumbnail URL.',
+        content: "Couldn't send the embed. Check my permissions in that channel and the thumbnail URL.",
       });
     }
 

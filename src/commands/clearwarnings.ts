@@ -10,6 +10,7 @@ import {
 import { checkHierarchy, planRevocations } from '../utils/moderation/hierarchy';
 import { joinReply, lookupMember, recordNote } from '../utils/moderation/outcome';
 import { fetchActiveWarnings, revokeWarnings } from '../utils/moderation/store';
+import { plural } from '../utils/plural';
 
 /**
  * /clearwarnings: revoke all of a user's active warnings at once. Each
@@ -52,7 +53,7 @@ export class ClearWarningsCommand extends Command {
     const denied = missingPermission(
       interaction,
       PermissionFlagsBits.ModerateMembers,
-      'Moderate Members',
+      'Timeout Members',
       false
     );
     if (denied) return respond(interaction, denied);
@@ -95,7 +96,7 @@ export class ClearWarningsCommand extends Command {
       );
       const skippedLine =
         plan.skipped > 0
-          ? `Skipped ${plan.skipped} warning(s) issued by someone whose highest role is equal to or above yours.`
+          ? `Skipped ${plural(plan.skipped, 'warning')} issued by someone whose highest role is equal to or above yours.`
           : '';
       if (plan.allowed.length === 0)
         return respond(interaction, joinReply(`Revoked no warnings for <@${user.id}>.`, skippedLine));
@@ -114,14 +115,14 @@ export class ClearWarningsCommand extends Command {
       return respond(
         interaction,
         joinReply(
-          `Revoked ${revoked} warning(s) for <@${user.id}>.`,
+          `Revoked ${plural(revoked, 'warning')} for <@${user.id}>.`,
           skippedLine,
           recordNote({ saveFailed: false, logFailed: posted === 'failed' })
         )
       );
     } catch (error) {
       this.container.logger.error('/clearwarnings failed:', error);
-      return respond(interaction, 'Could not revoke the warnings. Try again in a moment.');
+      return respond(interaction, "Couldn't revoke the warnings. Try again in a moment.");
     }
   }
 }

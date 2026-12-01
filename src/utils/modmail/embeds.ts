@@ -19,7 +19,7 @@ export const COLORS = {
   user: 0x1c7ed6, // blue: the member
   staff: 0x2f9e44, // green: delivered staff reply
   anonymous: 0x0ca678, // teal: delivered anonymous reply
-  note: 0xf59f00, // amber: internal note
+  note: 0xf08c00, // amber: internal note
   system: 0x868e96, // grey: bookkeeping
   failed: 0xe03131, // red: something didn't go through
   brand: universalEmbed.color ?? 0xdc5b05,
@@ -118,12 +118,12 @@ export function userInfoCardEmbed(info: UserInfo): APIEmbed {
         : 'Not in the server',
       inline: true,
     },
-    { name: 'Roles', value: info.joinedAt ? formatRoles(info.roleIds) : 'n/a' },
+    ...(info.joinedAt ? [{ name: 'Roles', value: formatRoles(info.roleIds) }] : []),
     { name: 'Prior tickets', value: String(info.priorTickets), inline: true },
     {
       name: 'Moderation history',
       value: info.moderation
-        ? `${info.moderation.total} record${info.moderation.total === 1 ? '' : 's'}, ${info.moderation.activeWarnings} active warning${info.moderation.activeWarnings === 1 ? '' : 's'} (see /warnings)`
+        ? `${info.moderation.total} case${info.moderation.total === 1 ? '' : 's'}, ${info.moderation.activeWarnings} active warning${info.moderation.activeWarnings === 1 ? '' : 's'} (see /warnings)`
         : 'Unavailable',
       inline: true,
     },
@@ -134,9 +134,9 @@ export function userInfoCardEmbed(info: UserInfo): APIEmbed {
     title: info.openedByStaffId ? 'Ticket opened by staff' : 'New modmail ticket',
     description: info.openedByStaffId
       ? `<@${info.openedByStaffId}> opened this ticket with /contact.`
-      : 'Messages from the user appear below. Plain messages typed here are internal and are **not** sent to them; use the buttons, /reply, /areply or /snippet to answer.',
+      : 'Messages from the user appear below. Anything you type here stays internal and is **not** sent to them. To answer, use the buttons, /reply, /areply or /snippet send.',
     fields,
-    footer: { text: `User ID ${info.userId}` },
+    footer: { text: `User ID: ${info.userId}` },
     timestamp: new Date().toISOString(),
   };
 }
@@ -176,7 +176,7 @@ export function ticketOpenedDmEmbed(): APIEmbed {
     color: COLORS.staff,
     title: 'Message sent to the staff',
     description:
-      'Thanks, the staff team has your message and will reply here. Anything else you send in this DM will be added to the conversation.',
+      'The staff team has your message and will reply here. Anything else you send in this DM is added to the conversation.',
   };
 }
 
@@ -256,7 +256,7 @@ export function staffReplyThreadEmbed(input: {
     footer: {
       text: input.delivered
         ? `${kind} sent${input.anonymous ? ` as "${ANONYMOUS_NAME}"` : ''}`
-        : `${kind} NOT delivered: the user's DMs are closed or they blocked the bot`,
+        : `${kind} not delivered: the user's DMs are closed or they blocked the bot`,
     },
     timestamp: new Date().toISOString(),
   };

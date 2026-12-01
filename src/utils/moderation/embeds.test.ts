@@ -36,7 +36,7 @@ test('mod-action embed names the user, moderator, reason and record', () => {
   );
   assert.match(embed.fields![0].value, /<@222>/);
   assert.equal(embed.fields!.at(-1)!.value, 'spam');
-  assert.equal(embed.footer?.text, 'Record abcdef12');
+  assert.equal(embed.footer?.text, 'Case abcdef12');
   assert.deepEqual(embedLimitProblems(embed), []);
 });
 
@@ -80,7 +80,7 @@ test('history embed stays within limits and says how many are hidden', () => {
   const rows = Array.from({ length: 50 }, (_, i) => row(i, { reason: 'r'.repeat(300) }));
   const embed = buildHistoryEmbed({ id: '222', tag: 'someone' }, rows, 80, 12);
   assert.deepEqual(embedLimitProblems(embed), []);
-  assert.match(embed.description!, /older records not shown/);
+  assert.match(embed.description!, /older cases not shown/);
   assert.equal(embed.fields!.find((f) => f.name === 'Active warnings')!.value, '12');
 });
 

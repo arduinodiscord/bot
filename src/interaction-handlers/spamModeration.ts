@@ -37,6 +37,7 @@ import { alertTargetProblem } from '../utils/moderation/hierarchy';
 import { clearUser } from '../utils/automod/tracker';
 import { clearFloodUser } from '../utils/automod/flood';
 import { clearCrosspostUser } from '../utils/automod/crosspost';
+import { plural } from '../utils/plural';
 
 const REQUIRED_PERMISSION: Record<string, { flag: bigint; name: string }> = {
   confirmscam: { flag: PermissionFlagsBits.BanMembers, name: 'Ban Members' },
@@ -83,8 +84,6 @@ export function parseAutomodCustomId(customId: string): ParsedButton | null {
   };
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
 export class SpamModerationHandler extends InteractionHandler {
   public constructor(
     context: InteractionHandler.LoaderContext,
@@ -103,7 +102,7 @@ export class SpamModerationHandler extends InteractionHandler {
 
   public async run(interaction: ButtonInteraction, parsed: ParsedButton) {
     if (!interaction.guild || interaction.guildId !== config.serverId || interaction.channelId !== config.modLogChannelId)
-      return interaction.reply({ content: 'These buttons only work in the mod-log channel.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'These buttons only work in the mod log channel.', flags: MessageFlags.Ephemeral });
 
     if (parsed.action === 'cancel')
       return interaction.update({ content: 'Cancelled. Nothing was done.', components: [] });
@@ -120,7 +119,7 @@ export class SpamModerationHandler extends InteractionHandler {
       });
 
     const gone =
-      'This alert has already been handled by another moderator, or it has expired (older than 24 hours, or the bot restarted). Act on the user manually if needed.';
+      'This alert was already handled, or it expired (older than 24 hours, or the bot restarted). Act by hand if needed.';
     const peek = getIncident(parsed.incidentId);
     if (!peek)
       return parsed.confirmed
@@ -172,7 +171,7 @@ export class SpamModerationHandler extends InteractionHandler {
       // Let another click retry; actions are safe to repeat.
       restoreIncident(incident);
       const content =
-        'Something went wrong while applying that action, and it stopped partway. Try the button again or act on the user manually.';
+        'Something went wrong, and the action may have stopped partway. Click the button again or act by hand.';
       return interaction.deferred || interaction.replied
         ? interaction.editReply({ content }).catch(() => null)
         : interaction.reply({ content, flags: MessageFlags.Ephemeral }).catch(() => null);
@@ -242,9 +241,9 @@ export class SpamModerationHandler extends InteractionHandler {
       return ok;
     };
     const many = targets.length > 1;
-    const who = (ok: number) => (many ? `${ok}/${targets.length} accounts` : 'the user');
+    const who = (ok: number, one = 'the member') => (many ? `${ok}/${plural(targets.length, 'account')}` : one);
     const skippedNote =
-      skipped > 0 ? ` Skipped ${skipped} account(s) whose roles are equal to or above yours (or the bot's).` : '';
+      skipped > 0 ? ` Skipped ${plural(skipped, 'account')} whose highest role is equal to or above yours (or the bot's).` : '';
 
     switch (action) {
       case 'confirm': {
@@ -253,10 +252,10 @@ export class SpamModerationHandler extends InteractionHandler {
         await addToBlocklist(incident.contentIds, incident.hashes, moderator.id, 'confirmed image spam', 'spam');
         this.forget(targets);
         const fingerprints = incident.contentIds.length + incident.hashes.length;
-        const blocklisted = fingerprints ? ` Blocklisted ${fingerprints} image fingerprint(s) as spam.` : '';
+        const blocklisted = fingerprints ? ' Blocklisted the image as spam.' : '';
         return {
-          summary: `Confirmed spam. Deleted ${deleted} message(s). ${
-            timedOut > 0 ? `Timed out ${who(timedOut)}.` : '**Could not** time out the user.'
+          summary: `Confirmed spam. Deleted ${plural(deleted, 'message')}. ${
+            timedOut > 0 ? `Timed out ${who(timedOut)}.` : "**Couldn't** time anyone out."
           }${blocklisted}${skippedNote}`,
           targets: succeeded,
         };
@@ -267,7 +266,7 @@ export class SpamModerationHandler extends InteractionHandler {
           summary:
             ok > 0
               ? `Timed out ${who(ok)}.${skippedNote}`
-              : `Could not time out the user. Check the bot's role position and permissions.${skippedNote}`,
+              : `Couldn't time out ${many ? 'the accounts' : 'the member'}. Check the bot's Timeout Members permission and role position.${skippedNote}`,
           targets: succeeded,
         };
       }
@@ -277,14 +276,14 @@ export class SpamModerationHandler extends InteractionHandler {
         return {
           summary:
             ok > 0
-              ? `Banned ${who(ok)} and deleted their messages from the last 24 hours.${skippedNote}`
-              : `Could not ban the user. Check the bot's role position and permissions.${skippedNote}`,
+              ? `Banned ${who(ok, 'the user')} and deleted their messages from the last 24 hours.${skippedNote}`
+              : `Couldn't ban ${many ? 'the accounts' : 'the user'}. Check the bot's Ban Members permission and role position.${skippedNote}`,
           targets: succeeded,
         };
       }
       case 'delete': {
         const deleted = await deleteIncidentMessages(container.client, incident);
-        return { summary: `Deleted ${deleted} message(s).`, targets: [incident.userId] };
+        return { summary: `Deleted ${plural(deleted, 'message')}.`, targets: [incident.userId] };
       }
       case 'confirmscam': {
         const deleted = await deleteIncidentMessages(container.client, incident);
@@ -301,10 +300,10 @@ export class SpamModerationHandler extends InteractionHandler {
         if (learned) await learnKeywords(tokenizeOcr(incident.ocrText), moderator.id, incident.contentIds);
         this.forget(targets);
         return {
-          summary: `Confirmed scam. Banned ${banned}/${targets.length} account(s) and deleted ${deleted} message(s). ${
+          summary: `Confirmed scam. Banned ${banned}/${plural(targets.length, 'account')} and deleted ${plural(deleted, 'message')}. ${
             incident.contentIds.length > 0
-              ? `The image is blocklisted as a scam${learned ? ' and its text was added to the scam filter' : ''}.`
-              : 'The image could not be fingerprinted, so it was not blocklisted.'
+              ? `The image is blocklisted as a scam${learned ? ', and its text was added to the scam words' : ''}.`
+              : "The image couldn't be fingerprinted, so it was not blocklisted."
           }${skippedNote}`,
           targets: succeeded,
         };
@@ -326,7 +325,7 @@ export class SpamModerationHandler extends InteractionHandler {
           for (const id of timedOut) {
             const member = await guild.members.fetch(id).catch(() => null);
             const ok = await member
-              ?.timeout(null, `Automod false positive — marked not spam by ${moderator.tag}`)
+              ?.timeout(null, `Automod false positive: marked not spam by ${moderator.tag}`)
               .then(() => true)
               .catch(() => false);
             if (ok) lifted++;
@@ -334,20 +333,21 @@ export class SpamModerationHandler extends InteractionHandler {
           undo =
             lifted === timedOut.length
               ? ` Lifted the automatic timeout${timedOut.length > 1 ? `s (${lifted})` : ''}.`
-              : ` **Could not** lift ${timedOut.length - lifted} automatic timeout(s). Remove them manually.`;
+              : ` **Couldn't** lift ${plural(timedOut.length - lifted, 'automatic timeout')}. Remove ${timedOut.length - lifted === 1 ? 'it' : 'them'} with /untimeout.`;
           if (incident.messages.length > 0)
-            undo += ' The deleted messages cannot be restored, so you may want to let the user know.';
+            undo += " Deleted messages can't be restored; let the member know if needed.";
         }
         const banned = incident.autoBannedUserIds ?? [];
         if (banned.length > 0)
           undo += ` ${
             banned.length > 1 ? `${banned.length} accounts were banned automatically and are` : 'The user was banned automatically and is'
-          } still banned. Unban manually from Server Settings > Bans.`;
+          } still banned. Use /unban if that was wrong.`;
+        const images = incident.contentIds.length === 1 ? 'the image' : 'the images';
         return {
           summary: `${text ? 'Dismissed.' : 'Marked as not spam.'}${
-            unblocked > 0 ? ' Removed the image(s) from the blocklist.' : ''
-          }${!text && incident.contentIds.length > 0 ? ' The image(s) are allowlisted.' : ''}${
-            unlearned.length > 0 ? ` Unlearned ${unlearned.length} scam word(s) it had taught.` : ''
+            unblocked > 0 ? ` Removed ${images} from the blocklist.` : ''
+          }${!text && incident.contentIds.length > 0 ? ` The bot won't flag ${images} again.` : ''}${
+            unlearned.length > 0 ? ` Removed ${plural(unlearned.length, 'scam word')} learned from it.` : ''
           }${undo}`,
           targets: [incident.userId],
         };
@@ -389,7 +389,7 @@ export class SpamModerationHandler extends InteractionHandler {
       .setColor(0x868e96)
       .addFields({
         name: 'Resolution',
-        value: `${summary}\nActioned by <@${interaction.user.id}>`.slice(0, 1024),
+        value: `${summary}\nHandled by <@${interaction.user.id}>`.slice(0, 1024),
       });
 
     await message.edit({ embeds: [embed], components: disabledRows }).catch(() => null);

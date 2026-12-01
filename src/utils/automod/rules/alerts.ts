@@ -99,17 +99,17 @@ export function describeOutcome(outcome: RuleOutcome): string {
         ? outcome.deleted.attempted > 1
           ? `${outcome.deleted.attempted} messages deleted`
           : 'message deleted'
-        : `deleted ${outcome.deleted.done}/${outcome.deleted.attempted} messages (some FAILED)`
+        : `deleted ${outcome.deleted.done}/${outcome.deleted.attempted} messages (some failed)`
     );
   if (outcome.violation)
     parts.push(
       `violation added (${outcome.violation.count}${outcome.violation.threshold > 0 ? `/${outcome.violation.threshold}` : ''} in ${outcome.violation.windowHours}h)`
     );
-  if (outcome.timedOutMs) parts.push(`user timed out for ${formatDuration(outcome.timedOutMs)}`);
-  if (outcome.timeoutFailed) parts.push('timeout FAILED');
-  if (outcome.kicked) parts.push('user KICKED for reaching the violation limit');
-  if (outcome.kickFailed) parts.push('kick FAILED');
-  if (outcome.dmFailed) parts.push('could not DM the user');
+  if (outcome.timedOutMs) parts.push(`member timed out for ${formatDuration(outcome.timedOutMs)}`);
+  if (outcome.timeoutFailed) parts.push('timeout failed');
+  if (outcome.kicked) parts.push('member kicked for reaching the violation limit');
+  if (outcome.kickFailed) parts.push('kick failed');
+  if (outcome.dmFailed) parts.push("couldn't DM them");
   if (parts.length === 0) return 'Nothing was done automatically.';
   const sentence = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`;
   return sentence[0].toUpperCase() + sentence.slice(1) + '.';
@@ -123,8 +123,7 @@ export function buildRuleAlertPayload(
   outcome: RuleOutcome
 ): MessageCreateOptions {
   const { hit } = incident;
-  const title =
-    hit.rule === 'spam' ? 'User suspected of spam by automod' : `Automod: ${RULE_LABEL[hit.rule].toLowerCase()}`;
+  const title = hit.rule === 'spam' ? 'Spam detected' : `${RULE_LABEL[hit.rule]} detected`;
   const ruleText =
     hit.rule === 'spam' && hit.trigger ? `**Spam**: ${SPAM_TRIGGER_LABEL[hit.trigger]}` : `**${RULE_LABEL[hit.rule]}**`;
 
@@ -132,11 +131,9 @@ export function buildRuleAlertPayload(
     .setColor(COLORS[hit.rule] ?? 0x868e96)
     .setTitle(title)
     .setDescription(`<@${incident.userId}> \`${incident.userId}\``)
-    .addFields(
-      { name: 'Rule', value: ruleText, inline: true },
-      { name: 'Channel', value: incident.channelId ? `<#${incident.channelId}>` : '—', inline: true },
-      { name: 'Detail', value: hit.detail.slice(0, 1024) || '—' }
-    );
+    .addFields({ name: 'Rule', value: ruleText, inline: true });
+  if (incident.channelId) embed.addFields({ name: 'Channel', value: `<#${incident.channelId}>`, inline: true });
+  if (hit.detail) embed.addFields({ name: 'Detail', value: hit.detail.slice(0, 1024) });
 
   if (incident.excerpt) {
     const MAX = 300;
@@ -148,8 +145,8 @@ export function buildRuleAlertPayload(
 
   if (member)
     embed
+      .setAuthor({ name: member.user.tag, iconURL: member.displayAvatarURL() })
       .setThumbnail(member.displayAvatarURL())
-      .setFooter({ text: member.user.tag })
       .addFields(
         { name: 'Account created', value: time(member.user.createdAt, TimestampStyles.RelativeTime), inline: true },
         {
@@ -160,6 +157,7 @@ export function buildRuleAlertPayload(
       );
 
   embed.addFields({ name: 'Already done automatically', value: describeOutcome(outcome) });
+  embed.setFooter({ text: 'Ban asks before acting.' });
 
   const button = (action: string, label: string, style: ButtonStyle) =>
     new ButtonBuilder().setCustomId(`${RULE_BUTTON_PREFIX}:${action}:${incident.id}`).setLabel(label).setStyle(style);

@@ -232,7 +232,7 @@ export class SettingsCommand extends Command {
       return interaction.editReply({ embeds: [buildHistoryEmbed(rows, key)], allowedMentions: { parse: [] } });
     } catch (error) {
       this.container.logger.error('/settings history failed:', error);
-      return this.reply(interaction, 'Could not read the history. Check the bot logs.');
+      return this.reply(interaction, "Couldn't read the history. Check the bot logs.");
     }
   }
 }

@@ -67,8 +67,8 @@ export class MemberAddListener extends Listener {
     // Best effort: tell them why, before the kick removes the shared server.
     await member
       .send(
-        `Your Discord account is too new to join the Arduino Discord server right now. ` +
-          `Please try again once it is at least ${minAgeDays()} days old.`
+        `You were removed from the Arduino Discord server because your Discord account is less than ${minAgeDays()} days old. ` +
+          `You can join again once it is older.`
       )
       .catch(() => null);
     const kicked = await member
@@ -122,7 +122,7 @@ export class MemberAddListener extends Listener {
           inline: true,
         }
       )
-      .setFooter({ text: `ID: ${member.id}` })
+      .setFooter({ text: `User ID: ${member.id}` })
       .setTimestamp();
 
     if (gate.result !== 'ok')
@@ -133,7 +133,7 @@ export class MemberAddListener extends Listener {
           (gate.result === 'kick'
             ? gate.kicked
               ? ' Kicked automatically.'
-              : ' **Could not** kick automatically (check permissions).'
+              : " **Couldn't** kick automatically. Check the bot's Kick Members permission and role position."
             : ''),
       });
 

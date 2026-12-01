@@ -45,7 +45,7 @@ const preview = (values: string[], max = 15): string =>
  */
 export class AutomodCommand extends Command {
   public constructor(context: Command.Context, options: Command.Options) {
-    super(context, { ...options, name: 'automod', description: 'Manage the automod text rules (staff only).' });
+    super(context, { ...options, name: 'automod', description: 'Automod word and website lists, rule status, learned scam words and the alert guide.' });
   }
 
   public override registerApplicationCommands(registry: ApplicationCommandRegistry) {
@@ -138,7 +138,7 @@ export class AutomodCommand extends Command {
       const body = await fetch(file.url, { signal: AbortSignal.timeout(15_000) })
         .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
         .catch(() => null);
-      if (body === null) return interaction.editReply({ content: 'Could not read the uploaded file.' });
+      if (body === null) return interaction.editReply({ content: "Couldn't read the uploaded file." });
       raw += `\n${body}`;
     }
     const values = splitFilterValues(raw).filter((v) => !v.startsWith('#'));

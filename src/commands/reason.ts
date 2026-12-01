@@ -28,16 +28,16 @@ import {
 
 /**
  * /reason: change the reason of a logged moderation case, by the short id
- * shown in /warnings and the mod-action log. The previous reason is kept.
+ * shown in /warnings and the action log. The previous reason is kept.
  * The log embed is updated in place when its message is known; otherwise a
- * short "reason updated" line is posted to the mod-action log.
+ * short "reason updated" line is posted to the action log.
  */
 export class ReasonCommand extends Command {
   public constructor(context: Command.Context, options: Command.Options) {
     super(context, {
       ...options,
       name: 'reason',
-      description: 'Change the reason of a moderation case (ID from /warnings or the log).',
+      description: 'Change the reason on a case (ID from /warnings or the action log).',
     });
   }
 
@@ -71,7 +71,7 @@ export class ReasonCommand extends Command {
     const denied = missingPermission(
       interaction,
       PermissionFlagsBits.ModerateMembers,
-      'Moderate Members',
+      'Timeout Members',
       false
     );
     if (denied) return respond(interaction, denied);
@@ -81,7 +81,7 @@ export class ReasonCommand extends Command {
 
     const id = interaction.options.getString('case', true).trim();
     if (!WARNING_ID_PATTERN.test(id))
-      return respond(interaction, "That doesn't look like a case ID. Copy the code shown in /warnings or the log.");
+      return respond(interaction, "That doesn't look like a case ID. Copy the 8-character code from /warnings or the action log.");
     const typed = interaction.options.getString('reason', true).trim();
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -116,12 +116,12 @@ export class ReasonCommand extends Command {
         interaction,
         joinReply(
           `Updated the reason of case \`${shortId(row.id)}\` (${actionLabel(row.action)} for <@${row.targetId}>).`,
-          logged ? '' : "Note: I couldn't update the mod-action log."
+          logged ? '' : "Note: I couldn't update the action log."
         )
       );
     } catch (error) {
       this.container.logger.error('/reason failed:', error);
-      return respond(interaction, 'Could not update the reason. Try again in a moment.');
+      return respond(interaction, "Couldn't update the reason. Try again in a moment.");
     }
   }
 

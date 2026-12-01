@@ -96,7 +96,7 @@ export class RequestInfoCommand extends Command {
     const last = lastUsed.get(interaction.user.id);
     if (!isStaff && last && now - last < COOLDOWN_MS)
       return interaction.reply({
-        content: `Please wait ${Math.ceil((COOLDOWN_MS - (now - last)) / 1000)}s before requesting info again.`,
+        content: `Wait ${Math.ceil((COOLDOWN_MS - (now - last)) / 1000)}s before requesting info again.`,
         flags: MessageFlags.Ephemeral,
       });
 

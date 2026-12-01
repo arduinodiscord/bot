@@ -1,3 +1,4 @@
+import { plural } from '../plural';
 /** Discord refuses to bulk-delete messages older than 14 days. */
 export const BULK_DELETE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 /** Safety margin so a message right at the cut-off doesn't fail the batch. */
@@ -56,10 +57,10 @@ export function purgeShortfall(input: {
   const found = deletable + tooOld;
   if (found < count)
     reasons.push(
-      `only ${found} matching message(s) were in the last 100${byUser ? ' messages of this channel' : ''}`
+      `only ${plural(found, 'matching message')} ${found === 1 ? 'was' : 'were'} in the last 100${byUser ? ' messages of this channel' : ''}`
     );
   if (tooOld > 0) reasons.push(`${tooOld} were over 14 days old, which Discord can't bulk-delete`);
-  if (skipped > 0) reasons.push(`${skipped} pinned or system message(s) were skipped`);
+  if (skipped > 0) reasons.push(`${plural(skipped, 'pinned or system message')} ${skipped === 1 ? 'was' : 'were'} skipped`);
   if (removed < deletable) reasons.push(`${deletable - removed} couldn't be deleted`);
   if (reasons.length === 0) return '';
   const text = reasons.join('; ');

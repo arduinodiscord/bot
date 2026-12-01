@@ -15,6 +15,7 @@ import { automodConfig } from '../config';
 import { getPrisma } from '../db';
 import { isModerator } from '../roles';
 import { isTextIncident, type Incident, type IncidentLevel } from './incidents';
+import { plural } from '../plural';
 
 /** Embed color driven by confidence tier rather than incident level. */
 function tierColor(tier: Incident['tier']): number {
@@ -55,8 +56,8 @@ const LEVEL_TITLE: Record<IncidentLevel, string> = {
 const CONFIDENCE_WORDS: Record<Incident['tier'], string> = {
   critical: 'known scam image',
   high: 'very likely spam',
-  medium: 'not sure, please check',
-  low: 'probably fine, please check',
+  medium: 'unsure, check it',
+  low: 'probably fine, check it',
 };
 
 /**
@@ -81,26 +82,26 @@ export const AUTO_ACTION_FIELD = 'Already done automatically';
 export const MAX_BULK_ACCOUNTS = 25;
 
 const tick = (ok: boolean) => (ok ? '✅' : '❌');
-const accounts = (n: number) => (n === 1 ? '' : ` ${n} accounts`);
+const accounts = (n: number) => (n === 1 ? '' : ` ${plural(n, 'account')}`);
 
 /** Human-readable summary of an auto-action, flagging anything that failed. */
 function describeAutoAction(result: AutoActionResult): string {
   const parts: string[] = [];
   if (result.attempted !== undefined)
     parts.push(
-      `${tick(result.deleted === result.attempted)} Deleted ${result.deleted ?? 0}/${result.attempted} message(s)`
+      `${tick(result.deleted === result.attempted)} Deleted ${result.deleted ?? 0}/${plural(result.attempted, 'message')}`
     );
   const a = result.accounts;
   if (a) {
     if (a.timedOut > 0) parts.push(`✅ Timed out${accounts(a.timedOut)}`);
-    if (a.timeoutFailed > 0) parts.push(`❌ Timeout FAILED for ${a.timeoutFailed} account(s)`);
+    if (a.timeoutFailed > 0) parts.push(`❌ Timeout failed for ${plural(a.timeoutFailed, 'account')}`);
     if (a.banned > 0) parts.push(`✅ Banned${accounts(a.banned)}`);
-    if (a.banFailed > 0) parts.push(`❌ Ban FAILED for ${a.banFailed} account(s)`);
+    if (a.banFailed > 0) parts.push(`❌ Ban failed for ${plural(a.banFailed, 'account')}`);
   }
   if (result.timedOut !== undefined)
-    parts.push(`${tick(result.timedOut)} ${result.timedOut ? 'Timed out' : 'Timeout FAILED'}`);
+    parts.push(`${tick(result.timedOut)} ${result.timedOut ? 'Timed out' : 'Timeout failed'}`);
   if (result.banned !== undefined)
-    parts.push(`${tick(result.banned)} ${result.banned ? 'Banned' : 'Ban FAILED'}`);
+    parts.push(`${tick(result.banned)} ${result.banned ? 'Banned' : 'Ban failed'}`);
   const failed =
     (result.attempted !== undefined && result.deleted !== result.attempted) ||
     result.timedOut === false ||
@@ -109,7 +110,7 @@ function describeAutoAction(result: AutoActionResult): string {
   return (
     parts.join('\n') +
     (failed
-      ? '\n**Some actions failed.** The bot needs Manage Messages, Moderate Members and Ban Members, and a role above the user\'s. Use the buttons or act manually.'
+      ? "\n**Some actions failed.** The bot needs Manage Messages, Timeout Members and Ban Members, and a role above theirs. Use the buttons or act by hand."
       : '')
   );
 }
@@ -178,9 +179,7 @@ export function buildAlertPayload(
   // (which would make the whole alert fail to send).
   const channels = [...new Set(incident.messages.map((m) => `<#${m.channelId}>`))];
   const channelMentions =
-    channels.length === 0
-      ? '—'
-      : channels.slice(0, 10).join(' ') + (channels.length > 10 ? ` +${channels.length - 10} more` : '');
+    channels.slice(0, 10).join(' ') + (channels.length > 10 ? ` +${channels.length - 10} more` : '');
   // The offending image is usually deleted by the time a moderator looks, so
   // attach our own copy; fall back to Discord's (soon dead) proxy URL.
   const previewUrl = evidence?.image ? 'attachment://evidence.png' : evidence?.previewUrl;
@@ -194,14 +193,14 @@ export function buildAlertPayload(
           `[#${i + 1}](https://discord.com/channels/${incident.guildId}/${m.channelId}/${m.messageId})`
       )
       .join(' • ') +
-      (incident.messages.length > JUMP_CAP ? ` +${incident.messages.length - JUMP_CAP} more` : '') || '—';
+    (incident.messages.length > JUMP_CAP ? ` +${incident.messages.length - JUMP_CAP} more` : '');
 
   const targets = targetAccounts(incident);
   const others = new Set([...incident.clusterUserIds, ...incident.raidUserIds]);
   others.delete(incident.userId);
   const who =
     `<@${incident.userId}> \`${incident.userId}\`` +
-    (others.size > 0 ? ` and ${others.size} other account(s), listed below` : '');
+    (others.size > 0 ? ` and ${plural(others.size, 'other account')} (listed below)` : '');
 
   const embed = new EmbedBuilder()
     .setColor(tierColor(incident.tier))
@@ -216,10 +215,8 @@ export function buildAlertPayload(
       value: `${incident.tier.toUpperCase()} (${incident.score}/100): ${CONFIDENCE_WORDS[incident.tier]}`,
       inline: true,
     });
-  embed.addFields(
-    { name: 'Channels', value: channelMentions, inline: true },
-    { name: 'Messages', value: String(incident.messages.length), inline: true }
-  );
+  if (channelMentions) embed.addFields({ name: 'Channels', value: channelMentions, inline: true });
+  embed.addFields({ name: 'Messages', value: String(incident.messages.length), inline: true });
 
   if (incident.matched.length > 0)
     embed.addFields({
@@ -263,7 +260,7 @@ export function buildAlertPayload(
     embed.setThumbnail(previewUrl ?? member.displayAvatarURL());
   } else if (previewUrl) embed.setThumbnail(previewUrl);
 
-  embed.addFields({ name: 'Jump to messages', value: jumpLinks });
+  if (jumpLinks) embed.addFields({ name: 'Jump to messages', value: jumpLinks });
 
   if (attemptedAutoAction(autoAction)) {
     embed.addFields({ name: AUTO_ACTION_FIELD, value: describeAutoAction(autoAction) });
@@ -274,7 +271,7 @@ export function buildAlertPayload(
   if (incident.learning) {
     embed.addFields({
       name: 'Learning mode',
-      value: 'Still learning, so it posts images it is unsure about. This one may be fine. Your click trains it.',
+      value: 'The bot is still learning, so it posts images it is unsure about. This one may be fine. Your click trains it.',
     });
   }
 
@@ -331,7 +328,7 @@ export function buildGuidePayload(): MessageCreateOptions {
     .setDescription(
       [
         'Each alert shows who posted, the image, where, what the bot already did, and how sure it is.',
-        'When several accounts post the same image, they share one alert that keeps updating. Its buttons act on all of those accounts (up to 25), except ones that posted it with a real message.',
+        'When several accounts post the same image, they share one alert that keeps updating. Its buttons act on all of those accounts (up to 25), except ones that posted the image with a real message.',
       ].join('\n')
     )
     .addFields(
@@ -339,10 +336,10 @@ export function buildGuidePayload(): MessageCreateOptions {
         name: 'Image alerts',
         value: [
           '**Scam**: only for real scam graphics (crypto, fake giveaways). Bans the accounts, deletes the messages and blocklists the image: later posts of it are banned automatically. Asks you to confirm.',
-          '**Spam**: unwanted but not a scam (ads, junk). Times out the accounts, deletes, and blocklists the image so later posts are deleted.',
+          '**Spam**: unwanted but not a scam (ads, junk). Times out the accounts, deletes the messages and blocklists the image: later posts of it are deleted and the poster is timed out.',
           '**Ban ... only**: bans without blocklisting. Use this when the scammer also attached an innocent image, so that image is not blocklisted. Asks you to confirm.',
-          '**Time out ... only** / **Delete messages only**: just that, nothing is blocklisted.',
-          '**Not spam (undo)**: the bot got it wrong. Removes the image from the blocklist, stops flagging it, lifts timeouts the bot gave, and unlearns words it learned from it. It cannot unban or restore deleted messages.',
+          '**Time out ... only** / **Delete messages only**: just that. Nothing is blocklisted.',
+          '**Not spam (undo)**: the bot got it wrong. Removes the image from the blocklist, stops flagging it, lifts timeouts the bot gave and forgets scam words it learned from it. It can\'t unban anyone or bring back deleted messages.',
         ].join('\n'),
       },
       {

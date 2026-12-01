@@ -26,16 +26,16 @@ const AUTO_NEEDINFO_TEXT = [
   '• Your code in a **code block** (\\`\\`\\`)',
   '• The full text of any error messages',
   '',
-  'When your question is answered, click **Mark Solved** below.',
+  'When your question is answered, click **Mark solved** below.',
 ].join('\n');
 
 const SOLVED_ONLY_TEXT =
-  'When your question is answered, the person who opened this post (or a moderator) can click **Mark Solved** to close it. To credit whoever helped, use `/solved helper:@user` instead.';
+  'When your question is answered, the person who opened this post (or a moderator) can click **Mark solved** to close it. To thank whoever helped, use `/solved helper:@user` instead.';
 
 const solvedRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
   new ButtonBuilder()
     .setCustomId('solved')
-    .setLabel('Mark Solved')
+    .setLabel('Mark solved')
     .setStyle(ButtonStyle.Success)
 );
 

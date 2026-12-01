@@ -52,7 +52,7 @@ export class KickCommand extends Command {
     const target = await resolveTarget(interaction, user, { botActs: true, requireMember: true });
     if ('error' in target) return respond(interaction, target.error);
     const member = target.member!;
-    if (!member.kickable) return respond(interaction, "I can't kick them (they may outrank me).");
+    if (!member.kickable) return respond(interaction, "I can't kick them: their highest role is above mine. Move my role higher.");
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     // DM first: once kicked we usually share no server and can't reach them.
@@ -66,7 +66,7 @@ export class KickCommand extends Command {
       this.container.logger.warn(`/kick of ${user.id} failed:`, error);
       return respond(
         interaction,
-        `Kicking <@${user.id}> failed.${delivered ? ' They may already have received the kick DM.' : ''}`
+        `Kicking <@${user.id}> failed. Check my Kick Members permission and role position.${delivered ? ' They may already have received the kick DM.' : ''}`
       );
     }
     const recorded = await recordModAction(interaction.client, {

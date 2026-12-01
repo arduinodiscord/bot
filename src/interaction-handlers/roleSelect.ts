@@ -80,7 +80,7 @@ export class RoleSelectHandler extends InteractionHandler {
     const member = interaction.member as GuildMember | null;
     if (!member)
       return interaction.reply({
-        content: 'This only works inside the server.',
+        content: 'This only works in the server.',
         flags: MessageFlags.Ephemeral,
       });
 
@@ -93,7 +93,7 @@ export class RoleSelectHandler extends InteractionHandler {
         `Role select: refusing to toggle role ${toggle.roleId} (missing, managed, a helper/moderator/manager role, or it carries moderation/admin permissions).`
       );
       return interaction.reply({
-        content: "This button isn't set up correctly. Please tell a moderator.",
+        content: "This button isn't set up correctly. Let a moderator know.",
         flags: MessageFlags.Ephemeral,
       });
     }
@@ -104,7 +104,7 @@ export class RoleSelectHandler extends InteractionHandler {
       else await member.roles.add(toggle.roleId);
     } catch {
       return interaction.reply({
-        content: `I couldn't update your roles. Please ask a moderator.`,
+        content: "I couldn't update your roles. Let a moderator know.",
         flags: MessageFlags.Ephemeral,
       });
     }

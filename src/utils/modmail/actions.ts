@@ -24,7 +24,7 @@ import type { StaffIdentity, TicketRecord } from './types';
 const failure = (what: string, error: unknown): string => {
   if (error instanceof ModmailError) return error.message;
   container.logger.error(`Modmail: ${what} failed:`, error);
-  return `Sorry, ${what} failed. Check the logs.`;
+  return `${what[0].toUpperCase()}${what.slice(1)} failed. Check the bot logs.`;
 };
 
 export async function doReply(
@@ -35,7 +35,7 @@ export async function doReply(
   try {
     const { delivered, droppedFiles } = await sendStaffReply(client, ticket, input);
     if (!delivered)
-      return "Couldn't deliver it: the user's DMs are closed or they blocked the bot. It's recorded in the thread.";
+      return "Not delivered: the user's DMs are closed or they blocked the bot. The reply is still recorded in the thread.";
     const sent = `Sent${input.anonymous ? ' anonymously' : ''}.`;
     return droppedFiles.length > 0
       ? `${sent} These files were not delivered: ${describeDropped(droppedFiles)}.`
@@ -79,7 +79,7 @@ export async function doClose(
         if (!result.ok) return result.reason;
         const notes = [
           input.silent ? 'The user was not notified.' : result.dmDelivered ? 'The user was notified.' : "I couldn't DM the user.",
-          result.logged ? 'Transcript posted to the log channel.' : 'No transcript was posted (modmail.logChannelId unset or unreachable); it is kept in the database.',
+          result.logged ? 'Transcript posted to the modmail log.' : 'No transcript was posted (the modmail log channel is unset or unreachable). It is kept in the database.',
         ];
         return `Ticket closed. ${notes.join(' ')}`;
       }

@@ -8,6 +8,7 @@ import {
 } from '../utils/moderation/actions';
 import { joinReply, recordNote } from '../utils/moderation/outcome';
 import { purgeShortfall, selectPurgeTargets } from '../utils/moderation/purge';
+import { plural } from '../utils/plural';
 
 /**
  * /purge: bulk-delete recent messages in this channel, optionally only one
@@ -42,10 +43,10 @@ export class PurgeCommand extends Command {
         .addUserOption((option) =>
           option
             .setName('user')
-            .setDescription('Only delete this user\'s messages (from the last 100)')
+            .setDescription("Only delete this user's messages (searches the last 100)")
         )
         .addStringOption((option) =>
-          option.setName('reason').setDescription('Why').setMaxLength(REASON_MAX)
+          option.setName('reason').setDescription('Why (for the action log)').setMaxLength(REASON_MAX)
         )
     );
   }
@@ -82,7 +83,7 @@ export class PurgeCommand extends Command {
         return respond(
           interaction,
           picked.tooOld > 0
-            ? `Nothing deleted: the ${picked.tooOld} matching message(s) are over 14 days old, which Discord can't bulk-delete.`
+            ? `Nothing deleted: the matching messages (${picked.tooOld}) are over 14 days old, which Discord can't bulk-delete.`
             : picked.skipped > 0
               ? 'Nothing deleted: the only matching messages in the last 100 are pinned or system messages.'
               : 'No matching messages in the last 100.'
@@ -99,7 +100,7 @@ export class PurgeCommand extends Command {
       moderatorId: interaction.user.id,
       targetId: user?.id ?? channel.id,
       targetIsUser: !!user,
-      reason: `${reason || 'No reason given'} [${removed} message(s) in #${channel.name}]`,
+      reason: `${reason || 'No reason given'} [${plural(removed, 'message')} in #${channel.name}]`,
       extra: [
         { name: 'Messages removed', value: String(removed) },
         ...(user ? [{ name: 'Channel', value: `<#${channel.id}>` }] : []),
@@ -117,7 +118,7 @@ export class PurgeCommand extends Command {
     return respond(
       interaction,
       joinReply(
-        `Deleted ${removed} message(s)${user ? ` from <@${user.id}>` : ''}.${shortfall ? ` ${shortfall}` : ''}`,
+        `Deleted ${plural(removed, 'message')}${user ? ` from <@${user.id}>` : ''}.${shortfall ? ` ${shortfall}` : ''}`,
         recordNote(recorded)
       )
     );

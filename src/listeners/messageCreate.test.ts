@@ -125,7 +125,7 @@ test('1: two established accounts post the identical 2-image message -> high: se
   assert.equal(tierOf(last), 'HIGH');
   assert.match(field(last, 'Signal')!, /Same image from 2 accounts/);
   const action = field(last, AUTO_ACTION_FIELD)!;
-  assert.match(action, /✅ Deleted 1\/1 message\(s\)/);
+  assert.match(action, /✅ Deleted 1\/1 message$/m);
   assert.match(field(last, 'Accounts')!, /alice/);
   assert.match(action, /✅ Timed out/);
   assert.doesNotMatch(action, /FAILED/);
@@ -306,14 +306,14 @@ test('7: staff posting the raid images -> nothing happens', async () => {
   assert.equal(world.timeouts.length, 0);
 });
 
-test('8: timeout fails (member not moderatable) -> alert reports "Timeout FAILED", no crash', async () => {
+test('8: timeout fails (member not moderatable) -> alert reports "Timeout failed", no crash', async () => {
   const a = addMember('a8');
   const b = addMember('b8', { moderatable: false });
   await post(a, { images: [raidA, raidB] });
   await post(b, { images: [raidA, raidB] });
   assert.equal(world.timeouts.length, 0);
   const action = field(imageAlerts().at(-1)!, AUTO_ACTION_FIELD)!;
-  assert.match(action, /❌ Timeout FAILED/);
+  assert.match(action, /❌ Timeout failed/);
   assert.match(action, /Some actions failed/);
 });
 
@@ -367,7 +367,7 @@ test('11: two moderators click the same button concurrently -> the action runs o
   const [i1, i2] = await Promise.all([confirmPrompt(p1, 'mod-1'), confirmPrompt(p2, 'mod-2')]);
   assert.equal(world.bans.filter((x) => x.userId === 'b11').length, 1);
   assert.equal(i1.edits.length + i2.edits.length, 1, 'one moderator gets the result');
-  assert.match([...i1.updates, ...i2.updates].join('\n'), /already been handled/, 'the other is told it was already actioned');
+  assert.match([...i1.updates, ...i2.updates].join('\n'), /already handled/, 'the other is told it was already actioned');
 });
 
 test('11b: Cancel on the confirm prompt does nothing', async () => {
@@ -476,7 +476,7 @@ test('R2: "Not spam" removes a wrongly confirmed image from the blocklist', asyn
   await post(addNewMember('victim'), { images: [diagram] });
   assert.ok(world.bans.some((b) => b.userId === 'victim'));
   const i = await click('dismiss', incidentIdOf(imageAlerts().at(-1)!));
-  assert.match(i.edits.at(-1)!, /Removed the image\(s\) from the blocklist/);
+  assert.match(i.edits.at(-1)!, /Removed the image from the blocklist/);
   assert.match(i.edits.at(-1)!, /still banned/);
 
   const bans = world.bans.length;
@@ -588,7 +588,7 @@ test('G1: a 30-account raid is one alert that keeps updating; Scam bans up to 25
   const prompt = await click('confirmscam', id);
   assert.match(prompt.replies[0], /Ban 25 accounts/);
   const done = await confirmPrompt(prompt);
-  assert.match(done.edits.at(-1)!, /Banned 25\/25 account\(s\)/);
+  assert.match(done.edits.at(-1)!, /Banned 25\/25 accounts/);
   assert.equal(new Set(world.bans.map((b) => b.userId)).size, 25);
   assert.match(field(imageAlerts()[0], 'Resolution')!, /Confirmed scam/);
 
@@ -661,13 +661,13 @@ test('K1: "Not spam" on a wrongly confirmed scam image unlearns the words its co
   });
   addMember('k1');
   const confirmed = await clickConfirmed('confirmscam', incident.id);
-  assert.match(confirmed.edits.at(-1)!, /its text was added to the scam filter/);
+  assert.match(confirmed.edits.at(-1)!, /its text was added to the scam words/);
   assert.ok(listLearnedKeywords().some((k) => k.keyword === 'zzbonus'));
 
   // The image comes back, is auto-banned, and a moderator says it was a mistake.
   await post(addNewMember('k1b'), { images: [diagram] });
   const i = await click('dismiss', incidentIdOf(imageAlerts().at(-1)!));
-  assert.match(i.edits.at(-1)!, /Unlearned \d+ scam word/);
+  assert.match(i.edits.at(-1)!, /Removed \d+ scam words? learned from it/);
   assert.ok(!listLearnedKeywords().some((k) => k.keyword === 'zzbonus'));
 });
 
@@ -705,7 +705,7 @@ test('H2: Scam on a raid alert skips raid accounts the moderator does not outran
   await post(addNewMember('h2c'), { images: [raidA, raidB], channelId: 'c3' });
   assert.equal(imageAlerts().length, 1);
   const done = await clickConfirmed('confirmscam', incidentIdOf(imageAlerts()[0]));
-  assert.match(done.edits.at(-1)!, /Banned 2\/2 account\(s\).*Skipped 1 account/);
+  assert.match(done.edits.at(-1)!, /Banned 2\/2 accounts.*Skipped 1 account/);
   assert.deepEqual(world.bans.map((b) => b.userId).sort(), ['h2a', 'h2c']);
 });
 

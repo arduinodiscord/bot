@@ -50,7 +50,7 @@ test('purge explains a shortfall with the real reasons', () => {
   // Fewer messages existed: no claim about pins unless some were skipped.
   assert.equal(
     purgeShortfall({ count: 50, removed: 3, deletable: 3, tooOld: 0, skipped: 0, byUser: false }),
-    'Only 3 matching message(s) were in the last 100.'
+    'Only 3 matching messages were in the last 100.'
   );
   const mixed = purgeShortfall({ count: 10, removed: 4, deletable: 5, tooOld: 2, skipped: 1, byUser: true });
   assert.match(mixed, /^Only 7 matching/);

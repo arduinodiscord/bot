@@ -8,6 +8,7 @@ import {
 import { joinRaidConfig } from '../config';
 import { EMBED_LIMITS } from '../embedLimits';
 import { formatAge, joinLinesWithin, truncate } from '../modlog/format';
+import { plural } from '../plural';
 
 /**
  * Join-raid detection: an in-memory sliding window of recent joins. Nothing
@@ -224,7 +225,7 @@ export function buildRaidAlertEmbed(
 
   const until = wave.closedAt ? ` until <t:${Math.floor(wave.lastJoinAt / 1000)}:T>` : '';
   const header =
-    `**${total}** account(s) joined from <t:${Math.floor(wave.startedAt / 1000)}:T>${until}, ` +
+    `**${plural(total, 'account')}** joined from <t:${Math.floor(wave.startedAt / 1000)}:T>${until}, ` +
     `${young} younger than ${days(thresholds.youngAccountMs)} days.` +
     (wave.closedAt ? '' : ' This alert updates as more accounts join.') +
     '\n\n';

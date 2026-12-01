@@ -55,7 +55,7 @@ export class AutomodRuleModerationHandler extends InteractionHandler {
 
   public async run(interaction: ButtonInteraction, parsed: ParsedRuleButton) {
     if (!interaction.guild || interaction.guildId !== config.serverId || interaction.channelId !== config.modLogChannelId)
-      return interaction.reply({ content: 'These buttons only work in the mod-log channel.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'These buttons only work in the mod log channel.', flags: MessageFlags.Ephemeral });
     const required = REQUIRED[parsed.action];
     if (!required) return interaction.reply({ content: 'Unknown action.', flags: MessageFlags.Ephemeral });
     if (!interaction.memberPermissions?.has([PermissionFlagsBits.ManageMessages, required.flag]))
@@ -65,7 +65,7 @@ export class AutomodRuleModerationHandler extends InteractionHandler {
       });
 
     const expired =
-      'This alert was already handled, or it expired (older than 24 hours, or the bot restarted). Act manually if needed.';
+      'This alert was already handled, or it expired (older than 24 hours, or the bot restarted). Act by hand if needed.';
 
     // Ban asks first; the confirm button does the ban.
     if (parsed.action === 'ban') {
@@ -119,7 +119,7 @@ export class AutomodRuleModerationHandler extends InteractionHandler {
     } catch (error) {
       container.logger.error(`Automod rules: button "${parsed.action}" on ${incident.id} failed:`, error);
       restoreRuleIncident(incident);
-      const content = 'Something went wrong applying that action. Try again or act manually.';
+      const content = 'Something went wrong, and the action may have stopped partway. Click the button again or act by hand.';
       return interaction.deferred || interaction.replied
         ? interaction.editReply({ content }).catch(() => null)
         : interaction.reply({ content, flags: MessageFlags.Ephemeral }).catch(() => null);
@@ -140,8 +140,8 @@ export class AutomodRuleModerationHandler extends InteractionHandler {
         return {
           acted,
           summary: acted
-            ? 'Timed out the user.'
-            : "Could not time out the user. Check the bot's role position and permissions.",
+            ? 'Timed out the member.'
+            : "Couldn't time out the member. Check the bot's Timeout Members permission and role position.",
         };
       }
       case 'banconfirm': {
@@ -150,7 +150,7 @@ export class AutomodRuleModerationHandler extends InteractionHandler {
           acted,
           summary: acted
             ? 'Banned the user and deleted their messages from the last 24 hours.'
-            : "Could not ban the user. Check the bot's role position and permissions.",
+            : "Couldn't ban the user. Check the bot's Ban Members permission and role position.",
         };
       }
       case 'dismiss': {
@@ -165,10 +165,10 @@ export class AutomodRuleModerationHandler extends InteractionHandler {
             ?.timeout(null, `Automod false positive, marked by ${moderator.tag}`)
             .then(() => true)
             .catch(() => false);
-          parts.push(lifted ? 'Lifted the timeout.' : '**Could not** lift the timeout; remove it manually.');
+          parts.push(lifted ? 'Lifted the timeout.' : "**Couldn't** lift the timeout. Remove it with /untimeout.");
         }
-        if (incident.kicked) parts.push('The user was kicked automatically; they can rejoin with an invite.');
-        if (incident.messageId) parts.push('Deleted messages cannot be restored.');
+        if (incident.kicked) parts.push('They were kicked automatically and can rejoin with an invite.');
+        if (incident.messageId) parts.push("Deleted messages can't be restored.");
         if (incident.hit.rule === 'words' || incident.hit.trigger === 'denylist')
           parts.push('If the list entry is wrong, remove it with `/automod filter remove`.');
         return { summary: parts.join(' '), acted: true };
@@ -191,7 +191,7 @@ export class AutomodRuleModerationHandler extends InteractionHandler {
     const original = alert.embeds[0];
     const embed = (original ? EmbedBuilder.from(original) : new EmbedBuilder())
       .setColor(0x868e96)
-      .addFields({ name: 'Resolution', value: `${summary}\nActioned by <@${moderatorId}>`.slice(0, 1024) });
+      .addFields({ name: 'Resolution', value: `${summary}\nHandled by <@${moderatorId}>`.slice(0, 1024) });
     await alert.edit({ embeds: [embed], components: rows }).catch(() => null);
   }
 }

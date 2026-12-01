@@ -14,14 +14,20 @@ import universalEmbed from './embed';
 const SWEEP_INTERVAL_MS = 30 * 60_000;
 
 const NUDGE_TEXT =
-  "This post has had no activity for a while. If your problem is solved, click **Mark Solved** to close it. If not, reply with an update (what you've tried, your current code and wiring) so helpers can pick it up again. If nobody replies, the post will be closed automatically.";
+  "This post has had no activity for a while. If your problem is solved, click **Mark solved** to close it. If not, reply with an update (what you've tried, your current code and wiring) so helpers can pick it up again. If nobody replies, the post will be closed automatically.";
+
+/** Nudge texts posted by earlier versions, still recognised so they aren't nudged twice. */
+const LEGACY_NUDGE_TEXTS = [
+  "This post has had no activity for a while. If your problem is solved, click **Mark Solved** to close it. If not, reply with an update (what you've tried, your current code and wiring) so helpers can pick it up again. If nobody replies, the post will be closed automatically.",
+];
+const NUDGE_TEXTS = new Set([NUDGE_TEXT, ...LEGACY_NUDGE_TEXTS]);
 
 function nudgePayload() {
   const embed = new EmbedBuilder(universalEmbed).setDescription(NUDGE_TEXT);
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId('solved')
-      .setLabel('Mark Solved')
+      .setLabel('Mark solved')
       .setStyle(ButtonStyle.Success)
   );
   return { embeds: [embed], components: [row] };
@@ -34,7 +40,7 @@ function nudgePayload() {
  */
 function isNudge(message: Message | null, botId: string | undefined): boolean {
   if (!message || !botId || message.author.id !== botId) return false;
-  return message.embeds.some((embed) => embed.description === NUDGE_TEXT);
+  return message.embeds.some((embed) => NUDGE_TEXTS.has(embed.description ?? ''));
 }
 
 export type StaleAction = 'nudge' | 'archive' | 'none';

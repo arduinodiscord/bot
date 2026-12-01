@@ -231,7 +231,7 @@ export async function checkTicketLimit(
 }
 
 /** Shown to a member while the global open limit is hit. */
-export const BUSY_MESSAGE = 'Modmail is busy right now. Please try again in a few minutes.';
+export const BUSY_MESSAGE = 'Modmail is busy right now. Try again in a few minutes.';
 
 /**
  * Whether members may open new tickets right now (the global wave limit).
@@ -1003,7 +1003,7 @@ async function recordBlockAction(
   expiresAt: Date | null
 ): Promise<void> {
   const until = expiresAt ? `until ${expiresAt.toISOString()}` : action === 'modmail-block' ? 'permanent' : '';
-  const stored = [reason, until].filter(Boolean).join(' — ');
+  const stored = [reason, until].filter(Boolean).join('; ');
   const recordId = await logModerationAction(moderatorId, userId, action, stored);
   await postModActionLog(client, { action, moderatorId, targetId: userId, reason, recordId });
 }

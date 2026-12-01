@@ -53,9 +53,9 @@ export interface RecordOutcome {
  */
 export function recordNote(outcome: Pick<RecordOutcome, 'saveFailed' | 'logFailed'>): string {
   if (outcome.saveFailed && outcome.logFailed)
-    return "Note: saving this to the history failed and I couldn't post it to the mod-action log.";
+    return "Note: saving this to the history failed and I couldn't post it to the action log.";
   if (outcome.saveFailed) return "Note: saving this to the history failed, so it won't show in /warnings.";
-  if (outcome.logFailed) return "Note: I couldn't post this to the mod-action log.";
+  if (outcome.logFailed) return "Note: I couldn't post this to the action log.";
   return '';
 }
 
