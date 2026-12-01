@@ -13,6 +13,10 @@ import { isHomeGuild } from '../utils/homeGuild';
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Discord error 40058: "Cannot send messages in this thread until the starter message is created". */
+const isStarterNotReady = (error: unknown): boolean =>
+  (error as { code?: unknown } | null)?.code === 40058;
+
 // Concise auto-needinfo text. Kept inline (not in tags.ts) so the full
 // /tag needinfo content — used by helpers explicitly — stays unchanged.
 const AUTO_NEEDINFO_TEXT = [
@@ -61,9 +65,26 @@ export class ThreadCreateListener extends Listener {
       thin ? AUTO_NEEDINFO_TEXT : SOLVED_ONLY_TEXT
     );
 
-    await thread
-      .send({ embeds: [embed], components: [solvedRow] })
-      .catch(() => null);
+    const payload = { embeds: [embed], components: [solvedRow] };
+    try {
+      await thread.send(payload);
+    } catch (error) {
+      // 40058: a forum post's thread can't take messages until the starter
+      // message exists; it usually does a moment later.
+      if (!isStarterNotReady(error)) {
+        this.container.logger.warn(`[threadCreate] Could not post Mark Solved in ${thread.id}:`, error);
+        return;
+      }
+      await delay(1500);
+      await thread
+        .send(payload)
+        .catch((retryError) =>
+          this.container.logger.warn(
+            `[threadCreate] Could not post Mark Solved in ${thread.id} after retrying:`,
+            retryError
+          )
+        );
+    }
   }
 
   /**
