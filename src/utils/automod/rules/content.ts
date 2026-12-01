@@ -1,10 +1,10 @@
 /**
- * Content-shape checks for the low-severity text rules (mentions, caps,
- * emoji, newlines) and YAGPDB's "Soft Block". Pure and synchronous.
+ * Content-shape checks for the low-severity text rules (mentions, Zalgo,
+ * caps, emoji). Pure and synchronous.
  */
 
 /**
- * Remove fenced and inline code: code is judged by nobody's caps/newline
+ * Remove fenced and inline code: code is judged by nobody's caps or word
  * rules, and mentions inside code don't ping. Only COMPLETE fences count:
  * Discord renders an unclosed ``` as plain text, so its mentions still ping.
  */
@@ -70,29 +70,40 @@ export function countEmoji(text: string): number {
 }
 
 /**
- * Line counts outside code blocks. `codeLike` marks unformatted code pastes
- * (many lines ending in ; { } or starting with # or //), which the
- * codeblock nudge handles instead of the newlines rule.
+ * Combining marks that Zalgo generators stack: Combining Diacritical Marks
+ * (and Extended/Supplement), Cyrillic combining marks, combining marks for
+ * symbols and half marks. Marks of other scripts (Devanagari vowel signs,
+ * Thai tone marks, Hebrew points, Arabic harakat) are deliberately not here,
+ * so real writing in those scripts is never counted.
  */
-export function lineStats(text: string): { lines: number; blank: number; codeLike: boolean } {
-  const lines = text.replace(/```[\s\S]*?(?:```|$)/g, '').split('\n');
-  const blank = lines.filter((l) => l.trim() === '').length;
-  const nonBlank = lines.length - blank;
-  const codeish = lines.filter((l) => /[;{}]\s*$|^\s*(?:#|\/\/)/.test(l)).length;
-  return { lines: lines.length, blank, codeLike: nonBlank > 0 && codeish / nonBlank >= 0.3 };
-}
+const ZALGO_MARK = /[\u0300-\u036f\u0483-\u0489\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/u;
 
-export function isExcessiveNewlines(text: string, lineThreshold: number, blankThreshold: number): boolean {
-  const { lines, blank, codeLike } = lineStats(text);
-  if (blank >= blankThreshold) return true;
-  return lines >= lineThreshold && !codeLike;
+/** Runs of stacked combining marks (after NFC, so ordinary accented letters count as none). */
+export function zalgoRuns(text: string): number[] {
+  const runs: number[] = [];
+  let run = 0;
+  for (const ch of text.normalize('NFC')) {
+    if (ZALGO_MARK.test(ch)) run++;
+    else {
+      if (run > 0) runs.push(run);
+      run = 0;
+    }
+  }
+  if (run > 0) runs.push(run);
+  return runs;
 }
 
 /**
- * YAGPDB "Soft Block": `^#\s.*$` without the multiline flag. In both Go's
- * RE2 and JS, `.` stops at a newline and `$` only matches at the very end, so
- * only a message that is a single "# heading" line matches; a multi-line help
- * post that merely starts with a heading is left alone. This reproduces that
- * exactly. ("## " and "-# " don't match either.)
+ * Zalgo text: one letter with 6+ stacked marks (a tall tower), or 3+ letters
+ * each carrying 3+ marks. Accented text, Vietnamese (at most 2 marks on a
+ * letter even when decomposed), emoji ZWJ sequences, keycaps and code never
+ * reach either bar.
  */
-export const isSoftBlocked = (text: string): boolean => /^#\s.*$/.test(text);
+export function isZalgo(text: string): boolean {
+  let stacked = 0;
+  for (const run of zalgoRuns(text)) {
+    if (run >= 6) return true;
+    if (run >= 3 && ++stacked >= 3) return true;
+  }
+  return false;
+}

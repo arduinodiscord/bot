@@ -319,7 +319,7 @@ export const joinRaidConfig = {
 // --- Automod rules (YAGPDB replacement) ---
 
 /** Rule ids of the text automod. `spam` is the composite YAGPDB "Spam" rule. */
-export type AutomodRuleId = 'spam' | 'softblock' | 'words' | 'mentions' | 'caps' | 'emoji' | 'newlines';
+export type AutomodRuleId = 'spam' | 'words' | 'mentions' | 'zalgo' | 'caps' | 'emoji';
 
 export interface AutomodRuleConfig {
   readonly enabled: boolean;
@@ -336,13 +336,12 @@ const ruleView = (id: AutomodRuleId): AutomodRuleConfig => ({
 });
 
 /**
- * Text automod rules, replacing YAGPDB's automod. Defaults reproduce the
- * server's YAGPDB setup: the composite "Spam" rule deletes, records a "spam"
- * violation, DMs and times the user out for 3h and alerts moderators; three
- * spam violations within 48h kick. "Soft Block" silently deletes heading-only
- * messages. The extras YAGPDB didn't have (mentions, caps, emoji, newlines)
- * only delete with a short self-deleting notice. Banned words are supported
- * but the list is empty by default.
+ * Text automod rules, replacing YAGPDB's automod. The composite "Spam" rule
+ * deletes, records a "spam" violation, DMs and times the user out for 3h and
+ * alerts moderators; three spam violations within 48h kick. Only Spam records
+ * violations. Mass mentions and Zalgo delete with a short self-deleting
+ * notice; caps and emoji do the same but are off by default. Banned words are
+ * supported but the list is empty by default.
  */
 export const automodRulesConfig = {
   /** Master switch for the text rules (they also need the mod log channel). */
@@ -356,12 +355,11 @@ export const automodRulesConfig = {
 
   rules: {
     spam: ruleView('spam'),
-    softblock: ruleView('softblock'),
     words: ruleView('words'),
     mentions: ruleView('mentions'),
+    zalgo: ruleView('zalgo'),
     caps: ruleView('caps'),
     emoji: ruleView('emoji'),
-    newlines: ruleView('newlines'),
   } satisfies Record<AutomodRuleId, AutomodRuleConfig>,
 
   /** Which triggers of the composite Spam rule are active. */
@@ -432,6 +430,10 @@ export const automodRulesConfig = {
   get mentionThreshold() {
     return getSetting('automod.rules.mentions.threshold');
   },
+  /** When an @everyone/@here from someone who can't ping counts: off, only with a link or invite, or always. */
+  get mentionEveryone() {
+    return getSetting('automod.rules.mentions.everyone');
+  },
   get capsMinLetters() {
     return getSetting('automod.rules.caps.minLetters');
   },
@@ -440,12 +442,6 @@ export const automodRulesConfig = {
   },
   get emojiThreshold() {
     return getSetting('automod.rules.emoji.threshold');
-  },
-  get lineThreshold() {
-    return getSetting('automod.rules.newlines.lineThreshold');
-  },
-  get blankLineThreshold() {
-    return getSetting('automod.rules.newlines.blankLineThreshold');
   },
   /** How long the in-channel notice stays before deleting itself. */
   get noticeMs() {

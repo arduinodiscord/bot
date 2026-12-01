@@ -1,13 +1,6 @@
 import { automodRulesConfig, type AutomodRuleId } from '../../config';
 import { getBlockedDomains, getCompiledWords } from '../filters';
-import {
-  countEmoji,
-  countMentions,
-  isExcessiveCaps,
-  isExcessiveNewlines,
-  isSoftBlocked,
-  mentionsEveryone,
-} from './content';
+import { countEmoji, countMentions, isExcessiveCaps, isZalgo, mentionsEveryone } from './content';
 import { recordForDuplicates } from './duplicates';
 import { findForeignInvite, type InviteContext } from './invites';
 import {
@@ -43,12 +36,11 @@ export const SPAM_TRIGGER_LABEL: Record<SpamTrigger, string> = {
 
 export const RULE_LABEL: Record<AutomodRuleId, string> = {
   spam: 'Spam',
-  softblock: 'Heading-only message',
   words: 'Banned word',
   mentions: 'Mass mention',
+  zalgo: 'Zalgo text',
   caps: 'Excessive caps',
   emoji: 'Excessive emoji',
-  newlines: 'Wall of text',
 };
 
 export interface RuleHit {
@@ -67,7 +59,7 @@ export const hitReason = (hit: Pick<RuleHit, 'rule' | 'trigger'>): string =>
     : `automod: ${RULE_LABEL[hit.rule].toLowerCase()}`;
 
 export interface EvaluateOptions {
-  /** True for edits: only the content filters run (no duplicates, caps, emoji, newlines, mentions). */
+  /** True for edits: only the content filters run (no duplicates, mentions, caps, emoji). */
   edited?: boolean;
   /** Whether the author may ping @everyone/@here in this channel. */
   canMentionEveryone?: boolean;
@@ -98,7 +90,7 @@ export function checkHosts(hosts: string[]): RuleHit | null {
 
 /**
  * Run every enabled rule against a message and return the most severe hit,
- * or null. Order: Spam triggers, banned words, Soft Block, then the
+ * or null. Order: Spam triggers, banned words, Zalgo, then the
  * low-severity shape rules. Only one hit is acted on per message.
  */
 export async function evaluateMessage(content: string, options: EvaluateOptions = {}): Promise<RuleHit | null> {
@@ -144,17 +136,23 @@ export async function evaluateMessage(content: string, options: EvaluateOptions 
     if (word) return { rule: 'words', detail: `Matched \`${word.source}\` (${word.mode})` };
   }
 
-  // --- Soft Block ---
-  if (enabled('softblock') && isSoftBlocked(content)) return { rule: 'softblock', detail: 'Message is a single "# " heading' };
+  // --- Zalgo (an edit can turn a message into it, so edits are checked too) ---
+  if (enabled('zalgo') && isZalgo(content)) return { rule: 'zalgo', detail: 'Stacked combining marks' };
 
   if (edited) return null;
 
   // --- Low-severity shape rules ---
   if (enabled('mentions')) {
-    if (!options.canMentionEveryone && mentionsEveryone(content))
-      return { rule: 'mentions', detail: 'Tried to ping @everyone/@here' };
     const mentions = countMentions(content);
     if (mentions >= automodRulesConfig.mentionThreshold) return { rule: 'mentions', detail: `${mentions} unique mentions` };
+    // Discord doesn't ping for someone without the permission, so a bare
+    // @everyone is harmless; with a link or invite it's the usual spam shape.
+    const everyone = automodRulesConfig.mentionEveryone;
+    if (everyone !== 'off' && !options.canMentionEveryone && mentionsEveryone(content)) {
+      const withLink = extractHosts(content).length > 0 || extractInvites(content).length > 0;
+      if (withLink || everyone === 'always')
+        return { rule: 'mentions', detail: `Tried to ping @everyone/@here${withLink ? ' with a link' : ''}` };
+    }
   }
   if (enabled('caps') && isExcessiveCaps(content, automodRulesConfig.capsMinLetters, automodRulesConfig.capsPct))
     return { rule: 'caps', detail: 'Mostly capital letters' };
@@ -162,12 +160,6 @@ export async function evaluateMessage(content: string, options: EvaluateOptions 
     const emoji = countEmoji(content);
     if (emoji >= automodRulesConfig.emojiThreshold) return { rule: 'emoji', detail: `${emoji} emoji` };
   }
-  if (
-    enabled('newlines') &&
-    isExcessiveNewlines(content, automodRulesConfig.lineThreshold, automodRulesConfig.blankLineThreshold)
-  )
-    return { rule: 'newlines', detail: 'Too many lines or blank lines' };
-
   return null;
 }
 

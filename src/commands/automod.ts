@@ -26,6 +26,8 @@ const TYPE_LABEL: Record<FilterType, string> = {
   'invite-allow': 'allowed invite codes',
 };
 
+const EVERYONE_LABEL = { off: 'ignored', withLink: 'only with a link', always: 'always' } as const;
+
 /** Largest uploaded list accepted by `filter add file:` (plain text). */
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_REPLY = 1800;
@@ -182,12 +184,11 @@ export class AutomodCommand extends Command {
       `  Triggers: ${triggers}`,
       `  Duplicates: ${c.duplicateThreshold} identical in ${c.duplicateWindowMs / 1000}s (same channel); ${phishing}`,
       `  Violations: ${c.spamKickThreshold > 0 ? `kick at ${c.spamKickThreshold} spam violations in ${c.spamKickWindowMs / 3_600_000}h` : 'kick off'}`,
-      rule('softblock', 'single-line "# " headings'),
       rule('words', `${filterCount('word')} entries`),
-      rule('mentions', `${c.mentionThreshold}+ unique mentions, or @everyone/@here without permission`),
+      rule('mentions', `${c.mentionThreshold}+ unique mentions; @everyone/@here without permission: ${EVERYONE_LABEL[c.mentionEveryone]}`),
+      rule('zalgo', 'stacked combining marks'),
       rule('caps', `${c.capsPct}%+ capitals over ${c.capsMinLetters}+ letters`),
       rule('emoji', `${c.emojiThreshold}+ emoji`),
-      rule('newlines', `${c.lineThreshold}+ lines or ${c.blankLineThreshold}+ blank lines`),
       `Lists: ${filterCount('domain')} denylisted domain(s), ${filterCount('invite-allow')} allowed invite code(s). Persistence: ${getPrisma() ? 'database' : 'memory only'}.`,
       c.ignoreChannelIds.length ? `Ignored channels: ${c.ignoreChannelIds.map((id) => `<#${id}>`).join(' ')}` : '',
     ]

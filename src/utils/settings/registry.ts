@@ -143,10 +143,10 @@ const actions = (o: Common & { default: RuleAction[] }): SettingDef<RuleAction[]
 });
 
 /** `automod.rules.<id>.enabled` and `.actions` for one text rule. */
-const rule = <const Id extends string>(id: Id, defaultActions: RuleAction[], what: string) =>
+const rule = <const Id extends string>(id: Id, defaultActions: RuleAction[], what: string, enabled = true) =>
   ({
     [`automod.rules.${id}.enabled`]: bool({
-      default: true,
+      default: enabled,
       description: `Whether the ${what} rule runs.`,
       env: `AUTOMOD_${id.toUpperCase()}_ENABLED`,
     }),
@@ -529,16 +529,15 @@ export const SETTINGS = {
     env: 'AUTOMOD_NOTICE_SECONDS',
   }),
   ...rule('spam', ['delete', 'dm', 'timeout', 'violation', 'alert'], 'composite Spam'),
-  ...rule('softblock', ['delete'], 'Soft Block (heading-only message)'),
   ...rule('words', ['delete', 'notice', 'alert'], 'banned words'),
   ...rule('mentions', ['delete', 'notice'], 'mass mentions'),
-  ...rule('caps', ['delete', 'notice'], 'excessive caps'),
-  ...rule('emoji', ['delete', 'notice'], 'excessive emoji'),
-  ...rule('newlines', ['delete', 'notice'], 'excessive newlines'),
+  ...rule('zalgo', ['delete', 'notice'], 'Zalgo text'),
+  ...rule('caps', ['delete', 'notice'], 'excessive caps', false),
+  ...rule('emoji', ['delete', 'notice'], 'excessive emoji', false),
 
   'automod.rules.spam.triggers.native': bool({
-    default: true,
-    description: "Spam trigger: Discord's own AutoMod fired.",
+    default: false,
+    description: "Spam trigger: Discord's own AutoMod fired (Discord already blocked the message).",
     env: 'AUTOMOD_SPAM_NATIVE',
   }),
   'automod.rules.spam.triggers.phishing': bool({
@@ -624,6 +623,11 @@ export const SETTINGS = {
     description: 'Unique user/role mentions in one message that trip the mentions rule.',
     env: 'AUTOMOD_MENTION_THRESHOLD',
   }),
+  'automod.rules.mentions.everyone': oneOf(['off', 'withLink', 'always'] as const, {
+    default: 'withLink',
+    description:
+      "When an @everyone/@here from someone who can't ping counts: 'withLink' only with a link or invite (the spam pattern), 'always', or 'off'.",
+  }),
   'automod.rules.caps.minLetters': int({
     default: 20,
     description: 'Letters (outside code) a message needs before the caps ratio is judged.',
@@ -639,16 +643,6 @@ export const SETTINGS = {
     default: 15,
     description: 'Emoji in one message that trip the emoji rule.',
     env: 'AUTOMOD_EMOJI_THRESHOLD',
-  }),
-  'automod.rules.newlines.lineThreshold': int({
-    default: 40,
-    description: 'Lines (outside code blocks) that trip the newlines rule.',
-    env: 'AUTOMOD_LINE_THRESHOLD',
-  }),
-  'automod.rules.newlines.blankLineThreshold': int({
-    default: 10,
-    description: 'Blank lines (outside code blocks) that trip the newlines rule.',
-    env: 'AUTOMOD_BLANK_LINE_THRESHOLD',
   }),
 
   // --- Join-raid detection ------------------------------------------------------

@@ -6,6 +6,7 @@ import { __resetInviteCache, type InviteContext } from './invites';
 import { __setPhishingList } from './phishingList';
 import { __resetFilters, addFilters } from '../filters';
 import { automodRulesConfig } from '../../config';
+import { resetSettingsForTests, setSettingsForTests } from '../../settings/store';
 
 const HOME = '420594746990526466';
 let resolveCalls = 0;
@@ -34,6 +35,7 @@ beforeEach(() => {
   __resetFilters();
   __setPhishingList([]);
   resolveCalls = 0;
+  resetSettingsForTests();
 });
 
 test('clean messages pass', async () => {
@@ -101,35 +103,60 @@ test('banned words (empty by default) apply once listed', async () => {
   assert.equal(await ruleOf('you are a mupp3t'), 'words');
 });
 
-test('soft block: a heading-only message', async () => {
-  assert.equal(await ruleOf('# PLEASE HELP'), 'softblock');
-  assert.equal(await ruleOf('# Servo jitters\nMy servo on pin 9 jitters when...'), null);
+test('headings, long pastes and blank lines are never acted on', async () => {
+  assert.equal(await ruleOf('# PLEASE HELP'), null);
+  const paste = Array.from({ length: 60 }, (_, i) => `line ${i} of my error log`).join('\n');
+  assert.equal(await ruleOf(paste), null);
+  assert.equal(await ruleOf('a' + '\n'.repeat(20) + 'b'), null);
 });
 
-test('mention threshold and @everyone permission', async () => {
+test('mention threshold', async () => {
   const many = Array.from({ length: 5 }, (_, i) => `<@11111111111111111${i}>`).join(' ');
   const four = Array.from({ length: 4 }, (_, i) => `<@11111111111111111${i}>`).join(' ');
   assert.equal(await ruleOf(many), 'mentions');
   assert.equal(await ruleOf(four), null);
-  assert.equal(await ruleOf('@everyone hi'), 'mentions');
-  assert.equal(await ruleOf('@everyone hi', { canMentionEveryone: true }), null);
 });
 
-test('caps, emoji and newline thresholds', async () => {
+test('@everyone without permission counts only with a link by default', async () => {
+  assert.equal(await ruleOf('@everyone can someone help with my servo?'), null);
+  assert.equal(await ruleOf('@everyone free stuff https://example.com/x'), 'mentions');
+  assert.equal(await ruleOf('@here join discord.gg/arduino'), 'mentions');
+  assert.equal(await ruleOf('@everyone https://example.com/x', { canMentionEveryone: true }), null);
+});
+
+test('zalgo is on by default; caps and emoji are opt-in', async () => {
+  assert.equal(await ruleOf('h\u0300\u0301\u0302\u0303\u0304\u0305\u0306ello'), 'zalgo');
+  assert.equal(await ruleOf('THIS IS REALLY LOUD AND ANNOYING TEXT'), null);
+  assert.equal(await ruleOf('😀'.repeat(30)), null);
+});
+
+test('caps and emoji apply once enabled', async () => {
+  setSettingsForTests({ 'automod.rules.caps.enabled': true, 'automod.rules.emoji.enabled': true });
   assert.equal(await ruleOf('THIS IS REALLY LOUD AND ANNOYING TEXT'), 'caps');
   assert.equal(await ruleOf('😀'.repeat(15)), 'emoji');
   assert.equal(await ruleOf('😀'.repeat(14)), null);
-  assert.equal(await ruleOf('a' + '\n'.repeat(12) + 'b'), 'newlines');
+});
+
+test('@everyone sub-trigger modes', async () => {
+  setSettingsForTests({ 'automod.rules.mentions.everyone': 'always' });
+  assert.equal(await ruleOf('@everyone hi'), 'mentions');
+  setSettingsForTests({ 'automod.rules.mentions.everyone': 'off' });
+  assert.equal(await ruleOf('@everyone https://example.com/x'), null);
 });
 
 test('edits only run the content filters', async () => {
   assert.equal(await ruleOf('edited in https://dlscord.gift/x', { edited: true }), 'spam:phishing');
-  assert.equal(await ruleOf('# heading', { edited: true }), 'softblock');
-  assert.equal(await ruleOf('THIS IS REALLY LOUD AND ANNOYING TEXT', { edited: true }), null);
+  assert.equal(await ruleOf('h\u0300\u0301\u0302\u0303\u0304\u0305\u0306ello', { edited: true }), 'zalgo');
+  const many = Array.from({ length: 6 }, (_, i) => `<@11111111111111111${i}>`).join(' ');
+  assert.equal(await ruleOf(many, { edited: true }), null);
 });
 
 test('spam outranks the low-severity rules', async () => {
-  assert.equal(await ruleOf('FREE NITRO AT HTTPS://DLSCORD.GIFT/ABC GO GO GO NOW'), 'spam:phishing');
+  assert.equal(await ruleOf('@everyone FREE NITRO AT HTTPS://DLSCORD.GIFT/ABC'), 'spam:phishing');
+});
+
+test('Discord AutoMod hits are not a Spam trigger by default', () => {
+  assert.equal(automodRulesConfig.spamTriggers.native, false);
 });
 
 test('invite in a joining member name', async () => {

@@ -22,13 +22,11 @@ export const SPAM_NAME_DM =
 /** Short in-channel notices (the message is already gone; the notice deletes itself). */
 export const NOTICE_TEXT: Record<AutomodRuleId, string> = {
   spam: 'your message was removed as spam.',
-  softblock: 'your message was removed.',
   words: "your message was removed because it contained a word that isn't allowed here.",
   mentions: "your message was removed: please don't mass-mention people or ping @everyone/@here.",
+  zalgo: "your message was removed: please don't use Zalgo text.",
   caps: "your message was removed: please don't type in all caps.",
   emoji: "your message was removed: please don't spam emoji.",
-  newlines:
-    'your message was removed: please avoid walls of text and long runs of blank lines. Put long code in a code block or a paste site.',
 };
 
 export interface EnforceTarget {
@@ -132,10 +130,10 @@ export async function enforceHit(target: EnforceTarget, hit: RuleHit): Promise<R
   // 2. Short self-deleting notice in the channel.
   if (actions.has('notice') && message) await sendNotice(message, hit.rule);
 
-  // 3. Named violation (counts toward the kick).
+  // 3. Named violation (counts toward the kick). Only Spam records violations.
   let violationId: string | undefined;
   let kickDue = false;
-  if (actions.has('violation')) {
+  if (actions.has('violation') && hit.rule === 'spam') {
     const recorded = addViolation(userId, 'spam');
     violationId = recorded.id;
     kickDue = recorded.kick;

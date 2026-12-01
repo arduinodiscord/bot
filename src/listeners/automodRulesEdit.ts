@@ -11,8 +11,8 @@ export const isFreshEdit = (editedTimestamp: number | null, now: number): boolea
 /**
  * Text automod rules on edits, so a link or invite can't be slipped in after
  * posting. Only the content filters run (Spam links/invites, banned words,
- * Soft Block); duplicates and the shape rules (caps, emoji, newlines,
- * mentions, which don't re-ping on edit) are new-message only.
+ * Zalgo); duplicates and the shape rules (mentions, which don't re-ping on
+ * edit, caps, emoji) are new-message only.
  *
  * With Partials.Message this also fires for uncached messages; those are only
  * checked when Discord's edit timestamp is fresh (see isFreshEdit).
