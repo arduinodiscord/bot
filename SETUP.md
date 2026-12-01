@@ -257,8 +257,11 @@ could lock everyone out or make the bot fetch an arbitrary address:
 - `core.serverId`
 - `automod.rules.spam.phishingListUrl` (and any future URL setting)
 
-`roles.managerRoleIds` can only be changed by members with Manage Server, not
-by manager-role holders. `@everyone` is refused in the `roles.*` settings.
+Settings that grant roles or privileges (every `roles.*` setting and the
+role-select roles) can only be changed by members with Manage Server, not by
+manager-role holders. `@everyone` is refused in the `roles.*` settings, and
+the role-select buttons refuse to hand out any role that carries moderation
+or admin permissions.
 
 ### Roles
 

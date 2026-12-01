@@ -53,12 +53,22 @@ test('CLI-only keys are refused from Discord', () => {
   assert.equal(changeRefusal('logs.modChannelId', admin), null);
 });
 
-test('only Manage Server may change the manager roles', () => {
+test('only Manage Server may change settings that grant roles or privileges', () => {
   setSettingsForTests({ 'roles.managerRoleIds': [MANAGER_ROLE] });
   const roleManager = factsOfRaw(perms(), [MANAGER_ROLE]);
-  assert.match(changeRefusal('roles.managerRoleIds', roleManager) ?? '', /Manage Server/);
-  assert.equal(changeRefusal('roles.helperRoleIds', roleManager), null);
-  assert.equal(changeRefusal('roles.managerRoleIds', factsOfRaw(perms(PermissionFlagsBits.ManageGuild), [])), null);
+  const owner = factsOfRaw(perms(PermissionFlagsBits.ManageGuild), []);
+  for (const key of [
+    'roles.managerRoleIds',
+    'roles.moderatorRoleIds',
+    'roles.helperRoleIds',
+    'roleSelect.eventNotifsRoleId',
+    'roleSelect.serverUpdateNotifsRoleId',
+  ] as const) {
+    assert.match(changeRefusal(key, roleManager) ?? '', /Manage Server/, key);
+    assert.equal(changeRefusal(key, owner), null, key);
+  }
+  // Ordinary settings stay open to the manager role.
+  assert.equal(changeRefusal('help.staleNudgeHours', roleManager), null);
 });
 
 test('mentions, spaces and commas become id lists', () => {

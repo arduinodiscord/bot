@@ -36,11 +36,18 @@ export const NOT_A_MANAGER = 'Only community managers can use this (Manage Serve
 export function changeRefusal(key: SettingKey, facts: MemberFacts): string | null {
   if (isCliOnly(key))
     return `\`${key}\` can only be changed with the settings CLI on the server (npm run settings).`;
-  // A manager role could otherwise hand /settings to any role, @everyone included.
-  if (key === 'roles.managerRoleIds' && !facts.permissions?.has(PermissionFlagsBits.ManageGuild))
-    return 'Only members with Manage Server can change `roles.managerRoleIds`.';
+  // Settings that decide who gets privileges or which roles members can give
+  // themselves. A manager role without Manage Server could otherwise make its
+  // own role a moderator role, hand /settings to others, or point a
+  // self-assign button at a staff role.
+  if (isPrivilegeKey(key) && !facts.permissions?.has(PermissionFlagsBits.ManageGuild))
+    return `Only members with Manage Server can change \`${key}\`.`;
   return null;
 }
+
+/** Keys that grant privileges or roles: changing them needs Manage Server. */
+export const isPrivilegeKey = (key: string): boolean =>
+  key.startsWith('roles.') || (key.startsWith('roleSelect.') && key.endsWith('RoleId'));
 
 // --- Categories ------------------------------------------------------------------
 
