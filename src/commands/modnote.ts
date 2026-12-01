@@ -75,6 +75,7 @@ export class ModNoteCommand extends Command {
         const user = interaction.options.getUser('user', true);
         if (user.bot) return respond(interaction, "Notes are for members, not bots.");
         const text = interaction.options.getString('note', true).trim().slice(0, NOTE_MAX);
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         const id = await logModerationAction(interaction.user.id, user.id, 'note', text);
         if (!id) return respond(interaction, "Couldn't save the note. Try again in a moment.");
         return respond(
@@ -96,6 +97,7 @@ export class ModNoteCommand extends Command {
       }
 
       // remove
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const prefix = interaction.options.getString('id', true).trim();
       if (!WARNING_ID_PATTERN.test(prefix))
         return respond(interaction, 'That isn\'t a note id. Copy it from /modnote list (e.g. `1a2b3c4d`).');

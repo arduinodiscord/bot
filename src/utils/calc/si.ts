@@ -69,7 +69,7 @@ export function parseQuantity(text: string, opts: QuantityOptions): number {
   let hadPrefix = false;
   const rkm = RKM.exec(body);
   if (rkm) {
-    value = scaleLiteral(`${rkm[1]}.${rkm[3]}`, rkm[2] === 'R' ? 1 : SI_PREFIX[rkm[2]]);
+    value = scaleLiteral(`${rkm[1]}.${rkm[3]}`, rkm[2] === 'R' ? 1 : Object.hasOwn(SI_PREFIX, rkm[2]) ? SI_PREFIX[rkm[2]] : NaN);
     hadPrefix = true;
   } else {
     const m = NUMBER.exec(body);
@@ -78,7 +78,7 @@ export function parseQuantity(text: string, opts: QuantityOptions): number {
     let scale = 1;
     if (suffix) {
       if (suffix.toLowerCase() === 'meg') scale = 1e6;
-      else if (SI_PREFIX[suffix] !== undefined) scale = SI_PREFIX[suffix];
+      else if (Object.hasOwn(SI_PREFIX, suffix)) scale = SI_PREFIX[suffix];
       else return fail();
       hadPrefix = true;
     }

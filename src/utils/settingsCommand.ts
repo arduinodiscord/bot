@@ -7,7 +7,7 @@ import {
   type InteractionReplyOptions,
 } from 'discord.js';
 import { EMBED_LIMITS } from './embedLimits';
-import { factsOfRaw, isManagerFacts, type MemberFacts } from './roles';
+import { isManagerFacts, type MemberFacts } from './roles';
 import {
   SETTING_KEYS,
   getDef,
@@ -332,17 +332,6 @@ export function buildHistoryEmbed(rows: HistoryRow[], key: string | undefined): 
 
 /** Button id prefix for /settings view pages: `settings-view|<category or *>|<page>`. */
 export const VIEW_BUTTON_PREFIX = 'settings-view|';
-
-/** Permission facts for the member behind an interaction (cached or raw). */
-export function interactionFacts(interaction: {
-  member: { roles: string[] | { cache: { keys(): Iterable<string> } } } | null;
-  memberPermissions: MemberFacts['permissions'];
-}): MemberFacts | null {
-  const member = interaction.member;
-  if (!member) return null;
-  const roles = Array.isArray(member.roles) ? member.roles : [...member.roles.cache.keys()];
-  return factsOfRaw(interaction.memberPermissions, roles);
-}
 
 /** The embed and Prev/Next buttons for one page of /settings view. */
 export function viewReply(category: string | undefined, page: number): Pick<InteractionReplyOptions, 'embeds' | 'components'> {

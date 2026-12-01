@@ -129,11 +129,11 @@ export class ModmailReadyListener extends Listener {
           id: role.id,
           name: role.name,
           canView: channel.permissionsFor(role).has(P.ViewChannel),
-          hasModerateMembers: role.permissions.has(P.ModerateMembers),
-          hasManageMessages: role.permissions.has(P.ManageMessages),
+          isAdmin: role.permissions.has(P.Administrator),
+          hasBanMembers: role.permissions.has(P.BanMembers),
           isOwnBotRole: role.tags?.botId === client.user.id,
         })),
-        config.moderatorRoleIds,
+        [...config.moderatorRoleIds, ...config.managerRoleIds],
         guild.id
       );
       if (viewers.length > 0)
@@ -144,7 +144,7 @@ export class ModmailReadyListener extends Listener {
     if (problems.length === 0) return;
     const text =
       `Modmail privacy warning: ${problems.join(' ')} ` +
-      'Tickets and transcripts should be visible to moderators only (roles.moderatorRoleIds, Manage Messages or Timeout Members).';
+      'Tickets and transcripts should be visible to moderators only (roles.moderatorRoleIds and managers; not helpers).';
     this.container.logger.warn(text.replace(/<#(\d+)>/g, '$1'));
     await postModmailLog(client, text);
   }

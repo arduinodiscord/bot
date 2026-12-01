@@ -133,6 +133,10 @@ export function planEnvImport(env: Record<string, string>, stored: ReadonlyMap<s
       value = result.value;
     }
 
+    if (key.startsWith('roles.'))
+      plan.warnings.push(
+        `${names.join('+')} imported into ${key}. The old lists mixed Trusted and helper roles: check the Roles section in /settings menu and move helper roles to roles.helperRoleIds.`
+      );
     const current = stored.get(key);
     if (current === undefined && isDefaultValue(key, value)) {
       plan.skipped.push({ env: names.join('+'), key, reason: 'same as the default' });

@@ -9,7 +9,7 @@ import {
 import { container } from '@sapphire/framework';
 import { config } from '../config';
 import { getPrisma } from '../db';
-import { factsOfRaw, isManagerFacts } from '../roles';
+import { hasLevel } from '../interactionRoles';
 import { buildGuidePayload, GUIDE_TITLE } from './console';
 import {
   LEARNED_ACTIVATION_HITS,
@@ -54,12 +54,8 @@ export function guideSubcommand(sub: SlashCommandSubcommandBuilder): SlashComman
   return sub.setName('guide').setDescription('Post or refresh the pinned guide to the alert buttons in the mod log');
 }
 
-/** Manage Server, or a manager role. */
-function isManagerInteraction(interaction: ChatInputCommandInteraction): boolean {
-  const member = interaction.member;
-  const roles = !member ? [] : Array.isArray(member.roles) ? member.roles : [...member.roles.cache.keys()];
-  return isManagerFacts(factsOfRaw(interaction.memberPermissions, roles));
-}
+/** Community managers (role based, owner included). */
+const isManagerInteraction = (interaction: ChatInputCommandInteraction): boolean => hasLevel(interaction, 'manager');
 
 /**
  * Handle `/automod guide` and `/automod keywords ...`. Returns null for any

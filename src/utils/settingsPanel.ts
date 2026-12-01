@@ -272,6 +272,11 @@ export function settingView(key: SettingKey, facts: MemberFacts, status?: string
     case 'snowflakeList': {
       const many = def.type === 'snowflakeList';
       const current = many ? list : value ? [String(value)] : [];
+      // A picker holds at most 25; a longer list is edited as text so no entry is lost.
+      if (current.length > 25) {
+        controls.push(row(button(`edit|${key}`, 'Edit', ButtonStyle.Primary)));
+        break;
+      }
       if (isRoleKey(key)) {
         controls.push(
           row(
@@ -295,6 +300,8 @@ export function settingView(key: SettingKey, facts: MemberFacts, status?: string
                 ChannelType.GuildText,
                 ChannelType.GuildForum,
                 ChannelType.GuildAnnouncement,
+                ChannelType.GuildVoice,
+                ChannelType.GuildStageVoice,
                 ChannelType.PublicThread
               )
               .setMinValues(0)

@@ -112,7 +112,11 @@ export async function runStartupCheck(client: Client<true>): Promise<number> {
       problems.push(`${label} #${channel.name}: missing ${gaps.join(', ')}`);
   };
 
-  await checkChannel('core.botCommandsChannelId', config.botCommandsChannelId, SEND_PERMISSIONS);
+  await checkChannel('core.botCommandsChannelId', config.botCommandsChannelId, [
+    ...SEND_PERMISSIONS,
+    // The sticky guide finds (and removes) its earlier copies after a restart.
+    ...(config.stickyEnabled ? [['ReadMessageHistory (sticky guide)', P.ReadMessageHistory] as [string, bigint]] : []),
+  ]);
 
   if (config.modLogChannelId) {
     // Alerts attach a copy of the offending image (the original gets deleted).

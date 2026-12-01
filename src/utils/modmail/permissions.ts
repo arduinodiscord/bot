@@ -1,44 +1,28 @@
 import { isModeratorInteraction } from '../interactionRoles';
 import type { Interaction } from 'discord.js';
 
-/** Everything the staff decision needs, as plain data (unit-testable). */
-export interface StaffCheckInput {
-  /** Whether the member has Moderate Members (Administrator implies it). */
-  hasModerateMembers: boolean;
-  /** Whether the member has Manage Messages: a moderator everywhere else too. */
-  hasManageMessages?: boolean;
-  /** The member's role ids. */
-  roleIds: readonly string[];
-  /** Roles configured as moderators (roles.moderatorRoleIds). */
-  staffRoleIds: readonly string[];
-}
-
-/**
- * Whether someone may act on modmail tickets: Moderate Members always
- * qualifies, as does holding any configured staff role.
- */
-export function isModmailStaff(input: StaffCheckInput): boolean {
-  if (input.hasModerateMembers || input.hasManageMessages) return true;
-  return input.roleIds.some((id) => input.staffRoleIds.includes(id));
-}
-
 /** A role as the visibility check sees it. */
 export interface RoleVisibility {
   id: string;
   name: string;
   /** Can view the channel (overwrites applied). */
   canView: boolean;
-  /** Has Moderate Members (Administrator implies it). */
-  hasModerateMembers: boolean;
-  /** Has Manage Messages (moderators). */
-  hasManageMessages?: boolean;
+  /** Has Administrator (sees everything anyway). */
+  isAdmin?: boolean;
+  /**
+   * Has Ban Members. Only counts while no moderator roles are configured
+   * (then Ban Members stands in for the moderator level, see roles.ts).
+   */
+  hasBanMembers?: boolean;
   /** The bot's own managed role, which is expected to see everything. */
   isOwnBotRole?: boolean;
 }
 
 /**
- * Names of roles that can see a modmail channel but aren't staff (neither a
- * moderator role nor Moderate Members). `everyoneId` is the guild id, the
+ * Names of roles that can see a modmail channel but aren't moderator level
+ * (src/utils/roles.ts): not a moderator or manager role, not Administrator,
+ * and (only while no moderator roles are set) without Ban Members. Helpers
+ * are flagged: modmail is moderator work. `everyoneId` is the guild id, the
  * id of @everyone. Empty when the channel is staff-only.
  */
 export function nonStaffViewers(
@@ -46,15 +30,13 @@ export function nonStaffViewers(
   moderatorRoleIds: readonly string[],
   everyoneId: string
 ): string[] {
+  const isStaff = (r: RoleVisibility) =>
+    r.isOwnBotRole ||
+    r.isAdmin ||
+    moderatorRoleIds.includes(r.id) ||
+    (moderatorRoleIds.length === 0 && r.hasBanMembers);
   return roles
-    .filter(
-      (r) =>
-        r.canView &&
-        !r.isOwnBotRole &&
-        !r.hasModerateMembers &&
-        !r.hasManageMessages &&
-        !moderatorRoleIds.includes(r.id)
-    )
+    .filter((r) => r.canView && !isStaff(r))
     .map((r) => (r.id === everyoneId ? '@everyone' : r.name));
 }
 

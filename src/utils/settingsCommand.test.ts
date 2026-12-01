@@ -13,7 +13,6 @@ import {
   canUseSettings,
   changeRefusal,
   displayValue,
-  interactionFacts,
   keyChoices,
   normalizeInput,
   parseSettingInput,
@@ -35,18 +34,6 @@ test('only managers (by role) may use /settings', () => {
   assert.ok(canUseSettings(factsOfRaw(perms(), [MANAGER_ROLE])));
   assert.ok(!canUseSettings(factsOfRaw(perms(PermissionFlagsBits.ManageMessages), ['1'])));
   assert.ok(!canUseSettings(factsOfRaw(null, [])));
-});
-
-test('interactionFacts reads cached and raw members', () => {
-  setSettingsForTests({ 'roles.managerRoleIds': [MANAGER_ROLE] });
-  const raw = interactionFacts({ member: { roles: [MANAGER_ROLE] }, memberPermissions: perms() });
-  assert.ok(raw && canUseSettings(raw));
-  const cached = interactionFacts({
-    member: { roles: { cache: new Map([[MANAGER_ROLE, {}]]) } },
-    memberPermissions: perms(),
-  });
-  assert.ok(cached && canUseSettings(cached));
-  assert.equal(interactionFacts({ member: null, memberPermissions: null }), null);
 });
 
 test('CLI-only keys are refused from Discord', () => {

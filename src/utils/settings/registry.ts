@@ -209,6 +209,10 @@ export const SETTINGS = {
   // See src/utils/roles.ts for what each level may do.
   'roles.trustedRoleIds': snowflakes({
     description: 'Trusted roles. No tag or code suggestions; can use "Request more info". Not self-assignable roles.',
+    // The old suggestion / request-info / automod-immune lists held a mix of
+    // Trusted and helper roles. Import them at the lowest level (least
+    // privilege); promote helper roles by hand afterwards.
+    env: ['SUGGEST_IMMUNE_ROLE_IDS', 'REQUEST_INFO_ROLE_IDS', 'AUTOMOD_IMMUNE_ROLE_IDS'],
   }),
   'roles.knowledgeableRoleIds': snowflakes({
     description: 'Knowledgeable roles. Same as Trusted for now.',
@@ -216,9 +220,6 @@ export const SETTINGS = {
   'roles.helperRoleIds': snowflakes({
     description:
       'Helper roles. Message management (/purge, deleting flagged messages, /solved anywhere), no cooldowns, exempt from the text spam checks except dangerous links (images are still checked). Empty: Manage Messages counts as helper.',
-    // The old suggestion/request-info/automod-immune lists usually held
-    // helper and Trusted roles: import them here and review afterwards.
-    env: ['SUGGEST_IMMUNE_ROLE_IDS', 'REQUEST_INFO_ROLE_IDS', 'AUTOMOD_IMMUNE_ROLE_IDS'],
   }),
   'roles.moderatorRoleIds': snowflakes({
     description:
