@@ -8,7 +8,7 @@
  */
 import { SIM_GUILD_ID, SIM_MOD_LOG_ID } from './simEnv';
 import { container } from '@sapphire/framework';
-import { Collection, PermissionFlagsBits, type MessageCreateOptions } from 'discord.js';
+import { Collection, DiscordAPIError, PermissionFlagsBits, type MessageCreateOptions } from 'discord.js';
 import { createHash } from 'node:crypto';
 import { Jimp } from 'jimp';
 import { markAutomodReady } from '../utils/automod/state';
@@ -52,7 +52,7 @@ export interface FakeMember {
   moderatable: boolean;
   bannable: boolean;
   permissions: { has(flag: bigint): boolean };
-  roles: { cache: { has(id: string): boolean } };
+  roles: { cache: { has(id: string): boolean }; highest: { position: number } };
   displayAvatarURL(): string;
   timeout(duration: number | null, reason?: string): Promise<unknown>;
 }
@@ -61,6 +61,8 @@ export interface MemberOptions {
   /** Days since joining the server (default 400: an established member). */
   joinedDaysAgo?: number;
   staff?: boolean;
+  /** Position of the member's highest role (default 1; moderators 10, the bot 50). */
+  rolePosition?: number;
   moderatable?: boolean;
   bannable?: boolean;
 }
@@ -77,7 +79,7 @@ export function addMember(id: string, opts: MemberOptions = {}): FakeMember {
     permissions: {
       has: (flag: bigint) => Boolean(opts.staff) && flag === PermissionFlagsBits.ManageMessages,
     },
-    roles: { cache: { has: () => false } },
+    roles: { cache: { has: () => false }, highest: { position: opts.rolePosition ?? 1 } },
     displayAvatarURL: () => `https://cdn.discordapp.com/embed/avatars/0.png`,
     timeout: async (duration, reason) => {
       world.timeouts.push({ userId: id, duration, reason });
@@ -95,21 +97,36 @@ export const addNewMember = (id: string, opts: MemberOptions = {}) =>
 
 export interface FakeGuild {
   id: string;
+  ownerId: string;
   members: {
+    me: FakeMember | null;
     fetch(id: string): Promise<FakeMember>;
+    fetchMe(): Promise<FakeMember>;
     ban(id: string, opts?: { reason?: string }): Promise<unknown>;
   };
 }
 
+export const SIM_BOT_ID = 'bot';
+export const SIM_OWNER_ID = 'owner';
+
+/** Discord's "Unknown Member" REST error, as discord.js throws it. */
+const unknownMember = () =>
+  new DiscordAPIError({ code: 10007, message: 'Unknown Member' }, 10007, 404, 'GET', '/guilds/x/members/y', {});
+
 function makeGuild(): FakeGuild {
   return {
     id: SIM_GUILD_ID,
+    ownerId: SIM_OWNER_ID,
     members: {
+      get me() {
+        return world.members.get(SIM_BOT_ID) ?? null;
+      },
       fetch: async (id: string) => {
         const m = world.members.get(id);
-        if (!m) throw Object.assign(new Error('Unknown Member'), { code: 10007 });
+        if (!m) throw unknownMember();
         return m;
       },
+      fetchMe: async () => world.members.get(SIM_BOT_ID)!,
       ban: async (id: string, opts?: { reason?: string }) => {
         world.bans.push({ userId: id, reason: opts?.reason });
       },
@@ -342,6 +359,9 @@ export function resetWorld(): World {
     failModLog: false,
     members: new Map(),
   };
+  // The bot outranks everyone; the default moderators outrank members.
+  addMember(SIM_BOT_ID, { rolePosition: 50 });
+  for (const mod of ['mod-1', 'mod-2']) addMember(mod, { staff: true, rolePosition: 10 });
   const client = {
     channels: {
       fetch: async (id: string) => (id === SIM_MOD_LOG_ID ? modLogChannel() : textChannel(id)),

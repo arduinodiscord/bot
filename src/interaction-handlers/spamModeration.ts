@@ -33,6 +33,7 @@ import {
   timeoutMember,
 } from '../utils/automod/console';
 import { closeRaidAlert } from '../utils/automod/raidAlerts';
+import { alertTargetProblem } from '../utils/moderation/hierarchy';
 import { clearUser } from '../utils/automod/tracker';
 import { clearFloodUser } from '../utils/automod/flood';
 import { clearCrosspostUser } from '../utils/automod/crosspost';
@@ -50,6 +51,8 @@ const REQUIRED_PERMISSION: Record<string, { flag: bigint; name: string }> = {
 const IMAGE_ONLY = new Set(['confirmscam', 'confirm']);
 /** Destructive buttons that ask "are you sure?" before acting. */
 const NEEDS_CONFIRM = new Set(['confirmscam', 'ban']);
+/** Buttons that act on accounts: the moderator must outrank them. */
+const RANKED = new Set(['timeout', 'ban', 'confirm', 'confirmscam']);
 /** Prefix of the second-click button that carries out a confirmed action. */
 const YES = 'yes-';
 
@@ -130,6 +133,18 @@ export class SpamModerationHandler extends InteractionHandler {
         flags: MessageFlags.Ephemeral,
       });
 
+    // Same rank rules as the slash commands: the moderator (and the bot) must
+    // outrank the alert's user. Checked again on the confirm click.
+    if (RANKED.has(parsed.action)) {
+      const problem = await alertTargetProblem(interaction.guild, interaction.user.id, peek.userId);
+      if (problem) {
+        const content = `Not done: ${problem}`;
+        return parsed.confirmed
+          ? interaction.update({ content, components: [] })
+          : interaction.reply({ content, flags: MessageFlags.Ephemeral });
+      }
+    }
+
     if (NEEDS_CONFIRM.has(parsed.action) && !parsed.confirmed) return this.askToConfirm(interaction, parsed, peek);
 
     // Claim before any await so two moderators can't both run the action.
@@ -205,8 +220,15 @@ export class SpamModerationHandler extends InteractionHandler {
   ): Promise<{ summary: string; targets: string[] }> {
     const guild = interaction.guild!;
     const moderator = interaction.user;
-    // Account-wide buttons act on the alert's user plus the raid accounts.
-    const targets = targetAccounts(incident);
+    // Account-wide buttons act on the alert's user (rank-checked in run())
+    // plus the raid accounts the moderator outranks; the rest are skipped.
+    const targets: string[] = [];
+    let skipped = 0;
+    if (RANKED.has(action))
+      for (const id of targetAccounts(incident)) {
+        if (id === incident.userId || (await alertTargetProblem(guild, moderator.id, id)) === null) targets.push(id);
+        else skipped++;
+      }
     const count = async (fn: (id: string) => Promise<boolean>) => {
       let ok = 0;
       for (const id of targets) if (await fn(id)) ok++;
@@ -214,6 +236,8 @@ export class SpamModerationHandler extends InteractionHandler {
     };
     const many = targets.length > 1;
     const who = (ok: number) => (many ? `${ok}/${targets.length} accounts` : 'the user');
+    const skippedNote =
+      skipped > 0 ? ` Skipped ${skipped} account(s) whose roles are equal to or above yours (or the bot's).` : '';
 
     switch (action) {
       case 'confirm': {
@@ -226,7 +250,7 @@ export class SpamModerationHandler extends InteractionHandler {
         return {
           summary: `Confirmed spam. Deleted ${deleted} message(s). ${
             timedOut > 0 ? `Timed out ${who(timedOut)}.` : '**Could not** time out the user.'
-          }${blocklisted}`,
+          }${blocklisted}${skippedNote}`,
           targets,
         };
       }
@@ -235,8 +259,8 @@ export class SpamModerationHandler extends InteractionHandler {
         return {
           summary:
             ok > 0
-              ? `Timed out ${who(ok)}.`
-              : "Could not time out the user. Check the bot's role position and permissions.",
+              ? `Timed out ${who(ok)}.${skippedNote}`
+              : `Could not time out the user. Check the bot's role position and permissions.${skippedNote}`,
           targets,
         };
       }
@@ -246,8 +270,8 @@ export class SpamModerationHandler extends InteractionHandler {
         return {
           summary:
             ok > 0
-              ? `Banned ${who(ok)} and deleted their messages from the last 24 hours.`
-              : "Could not ban the user. Check the bot's role position and permissions.",
+              ? `Banned ${who(ok)} and deleted their messages from the last 24 hours.${skippedNote}`
+              : `Could not ban the user. Check the bot's role position and permissions.${skippedNote}`,
           targets,
         };
       }
@@ -274,7 +298,7 @@ export class SpamModerationHandler extends InteractionHandler {
             incident.contentIds.length > 0
               ? `The image is blocklisted as a scam${learned ? ' and its text was added to the scam filter' : ''}.`
               : 'The image could not be fingerprinted, so it was not blocklisted.'
-          }`,
+          }${skippedNote}`,
           targets,
         };
       }

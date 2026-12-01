@@ -661,3 +661,43 @@ test('G5: raiders posting at the same moment still share one alert', async () =>
   assert.equal(imageAlerts().length, 1);
   assert.match(fieldNames(imageAlerts()[0]), /Accounts \(8\)/);
 });
+
+// ------------------------------------------------------------- role hierarchy
+
+test('H1: a moderator who does not outrank the alert user is refused, ephemerally, before anything happens', async () => {
+  // The alert's own user has the same rank as mod-1.
+  await post(addMember('h1a', { rolePosition: 10 }), { images: [raidA, raidB] });
+  await post(addMember('h1b'), { images: [raidA, raidB] });
+  const id = incidentIdOf(imageAlerts().at(-1)!);
+  const timeoutsBefore = world.timeouts.length;
+  for (const action of ['timeout', 'ban', 'confirm', 'confirmscam']) {
+    const i = await click(action, id);
+    assert.match(i.replies[0], /^Not done: .*equal to or above yours/, action);
+    assert.equal(replyButtonIds(i).length, 0, `${action}: no confirm prompt`);
+  }
+  assert.equal(world.bans.length, 0);
+  assert.equal(world.timeouts.length, timeoutsBefore);
+  // The alert stays open for a senior moderator; Delete needs no rank.
+  const del = await click('delete', id);
+  assert.match(del.edits.at(-1)!, /Deleted/);
+});
+
+test('H2: Scam on a raid alert skips raid accounts the moderator does not outrank, and says so', async () => {
+  await post(addNewMember('h2a'), { images: [raidA, raidB], channelId: 'c1' });
+  await post(addNewMember('h2b', { rolePosition: 20 }), { images: [raidA, raidB], channelId: 'c2' });
+  await post(addNewMember('h2c'), { images: [raidA, raidB], channelId: 'c3' });
+  assert.equal(imageAlerts().length, 1);
+  const done = await clickConfirmed('confirmscam', incidentIdOf(imageAlerts()[0]));
+  assert.match(done.edits.at(-1)!, /Banned 2\/2 account\(s\).*Skipped 1 account/);
+  assert.deepEqual(world.bans.map((b) => b.userId).sort(), ['h2a', 'h2c']);
+});
+
+test('H3: a user who already left the server can still be banned from an alert', async () => {
+  await post(addMember('h3a'), { images: [raidA, raidB] });
+  await post(addMember('h3b'), { images: [raidA, raidB] });
+  const id = incidentIdOf(imageAlerts().at(-1)!);
+  world.members.delete('h3b');
+  world.members.delete('h3a');
+  const done = await clickConfirmed('ban', id);
+  assert.match(done.edits.at(-1)!, /Banned 2\/2 accounts/);
+});

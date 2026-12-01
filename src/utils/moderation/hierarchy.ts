@@ -1,4 +1,4 @@
-import type { Guild, GuildMember } from 'discord.js';
+import { DiscordAPIError, RESTJSONErrorCodes, type Guild, type GuildMember } from 'discord.js';
 
 /** Everything the hierarchy decision needs, as plain data (unit-testable). */
 export interface HierarchyInput {
@@ -88,4 +88,28 @@ export function revokeProblem(input: {
   if (input.issuerTop >= input.revokerTop)
     return "That warning was issued by someone whose highest role is equal to or above yours, so you can't revoke it.";
   return null;
+}
+
+/**
+ * Rank check for a moderator acting on a user from an alert button (automod
+ * consoles), where no slash-command target resolution ran. Same rules as the
+ * commands: the moderator must outrank the target (unless they own the
+ * server) and the bot must too. A user who has left is fine (ban by id); a
+ * failed lookup is refused rather than treated as "not a member".
+ */
+export async function alertTargetProblem(
+  guild: Guild,
+  invokerId: string,
+  targetId: string
+): Promise<string | null> {
+  const invoker = await guild.members.fetch(invokerId).catch(() => null);
+  if (!invoker) return "I couldn't check your roles. Try again.";
+  let target: GuildMember | null;
+  try {
+    target = await guild.members.fetch(targetId);
+  } catch (error) {
+    if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownMember) target = null;
+    else return "I couldn't check their roles. Try again.";
+  }
+  return checkHierarchy(guild, invoker, targetId, target, true);
 }
