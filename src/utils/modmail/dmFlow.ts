@@ -20,7 +20,8 @@ import {
   pendingOpens,
   relayUserMessage,
 } from './service';
-import type { IncomingUserMessage } from './types';
+import { toIncoming } from './incoming';
+
 
 /**
  * The member's side of modmail, driven by their DMs. Everything per member
@@ -35,22 +36,6 @@ const refusalCooldown = new Cooldown(10 * 60_000);
 
 export const DELIVERED_REACTION = '✅';
 export const FAILED_REACTION = '❌';
-
-/** A DM reduced to what the relay needs. */
-export function toIncoming(message: Message): IncomingUserMessage {
-  return {
-    id: message.id,
-    content: message.content,
-    attachments: [...message.attachments.values()].map((a) => ({
-      name: a.name,
-      url: a.url,
-      size: a.size,
-      contentType: a.contentType ?? null,
-    })),
-    stickers: [...message.stickers.values()].map((s) => s.name),
-    createdAt: message.createdAt,
-  };
-}
 
 const authorOf = (user: User) => ({
   id: user.id,
