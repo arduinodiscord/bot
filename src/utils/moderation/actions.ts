@@ -7,9 +7,11 @@ import {
   type User,
 } from 'discord.js';
 import { config } from '../config';
+import { getPrisma } from '../db';
 import { logModerationAction } from '../automod/console';
 import { buildModActionEmbed, type ModActionEntry } from './embeds';
 import { checkHierarchy } from './hierarchy';
+import { lookupMember, type LogPostResult, type RecordOutcome } from './outcome';
 
 /** Longest reason a moderator can type (keeps embeds and audit logs in bounds). */
 export const REASON_MAX = 500;
@@ -56,7 +58,11 @@ export async function resolveTarget(
   options: { botActs: boolean; requireMember: boolean }
 ): Promise<{ member: GuildMember | null } | { error: string }> {
   const guild = interaction.guild;
-  const member = await guild.members.fetch(user.id).catch(() => null);
+  // Only "Unknown Member" means they aren't here; any other failure must not
+  // silently skip the rank check below (a /ban by ID would then ignore roles).
+  const lookup = await lookupMember(() => guild.members.fetch(user.id));
+  if ('error' in lookup) return lookup;
+  const { member } = lookup;
   if (!member && options.requireMember)
     return { error: `<@${user.id}> isn't in this server.` };
   const problem = await checkHierarchy(
@@ -88,28 +94,32 @@ export async function notifyUser(user: User, content: string): Promise<boolean> 
 /**
  * Record a moderation action: write a ModerationAction row (no-op without a
  * database) and post an embed to the mod-action log channel (skipped when no
- * channel is configured). Never throws. Resolves to the row id, if stored.
+ * channel is configured). Never throws. The outcome says what failed, so the
+ * command can tell the moderator instead of reporting plain success (see
+ * recordNote).
  */
 export async function recordModAction(
   client: Client,
   entry: ModActionEntry
-): Promise<string | null> {
+): Promise<RecordOutcome> {
   const recordId = await logModerationAction(
     entry.moderatorId,
     entry.targetId,
     entry.action,
     entry.reason ?? ''
   );
-  await postModActionLog(client, { ...entry, recordId });
-  return recordId;
+  // logModerationAction returns null both without a database and on failure.
+  const saveFailed = recordId === null && getPrisma() !== null;
+  const posted = await postModActionLog(client, { ...entry, recordId });
+  return { recordId, saveFailed, logFailed: posted === 'failed' };
 }
 
 /** Post an action embed to the mod-action log channel, if one is configured. */
 export async function postModActionLog(
   client: Client,
   entry: ModActionEntry
-): Promise<void> {
-  if (!config.modActionLogChannelId) return;
+): Promise<LogPostResult> {
+  if (!config.modActionLogChannelId) return 'skipped';
   try {
     const channel = await client.channels
       .fetch(config.modActionLogChannelId)
@@ -118,13 +128,15 @@ export async function postModActionLog(
       container.logger.warn(
         `Moderation: log channel ${config.modActionLogChannelId} is not a sendable channel.`
       );
-      return;
+      return 'failed';
     }
     await channel.send({
       embeds: [buildModActionEmbed(entry)],
       allowedMentions: { parse: [] },
     });
+    return 'posted';
   } catch (error) {
     container.logger.error('Moderation: posting to the action log failed:', error);
+    return 'failed';
   }
 }

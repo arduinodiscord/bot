@@ -7,6 +7,7 @@ import {
   recordModAction,
   respond,
 } from '../utils/moderation/actions';
+import { joinReply, recordNote } from '../utils/moderation/outcome';
 
 /** Discord user ids are 17-20 digit snowflakes. */
 const SNOWFLAKE = /^\d{17,20}$/;
@@ -61,13 +62,16 @@ export class UnbanCommand extends Command {
       this.container.logger.warn(`/unban of ${userId} failed:`, error);
       return respond(interaction, `Unbanning \`${userId}\` failed.`);
     }
-    await recordModAction(interaction.client, {
+    const recorded = await recordModAction(interaction.client, {
       action: 'unban',
       moderatorId: interaction.user.id,
       targetId: userId,
       reason,
       extra: ban.reason ? [{ name: 'Original ban reason', value: ban.reason, inline: false }] : [],
     });
-    return respond(interaction, `Unbanned <@${userId}> (\`${userId}\`).`);
+    return respond(
+      interaction,
+      joinReply(`Unbanned <@${userId}> (\`${userId}\`).`, recordNote(recorded))
+    );
   }
 }

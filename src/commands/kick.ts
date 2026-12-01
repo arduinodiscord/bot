@@ -9,6 +9,7 @@ import {
   resolveTarget,
   respond,
 } from '../utils/moderation/actions';
+import { joinReply, recordNote } from '../utils/moderation/outcome';
 import { clip } from '../utils/moderation/embeds';
 
 /** /kick: remove a member from the server (they can rejoin). */
@@ -68,7 +69,7 @@ export class KickCommand extends Command {
         `Kicking <@${user.id}> failed.${delivered ? ' They may already have received the kick DM.' : ''}`
       );
     }
-    await recordModAction(interaction.client, {
+    const recorded = await recordModAction(interaction.client, {
       action: 'kick',
       moderatorId: interaction.user.id,
       targetId: user.id,
@@ -76,7 +77,10 @@ export class KickCommand extends Command {
     });
     return respond(
       interaction,
-      `Kicked <@${user.id}>. ${delivered ? 'They were notified by DM.' : "I couldn't DM them."}`
+      joinReply(
+        `Kicked <@${user.id}>. ${delivered ? 'They were notified by DM.' : "I couldn't DM them."}`,
+        recordNote(recorded)
+      )
     );
   }
 }

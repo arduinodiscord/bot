@@ -3,8 +3,11 @@ import {
   InteractionContextType,
   MessageFlags,
   PermissionFlagsBits,
+  TimestampStyles,
+  time,
   type AutocompleteInteraction,
 } from 'discord.js';
+import { joinReply, recordNote } from '../utils/moderation/outcome';
 import {
   REASON_MAX,
   auditReason,
@@ -44,7 +47,7 @@ export class TimeoutCommand extends Command {
         .addStringOption((option) =>
           option
             .setName('duration')
-            .setDescription('How long, e.g. 10m, 1h, 1d, 1h30m (max 28d)')
+            .setDescription('How long, e.g. 10m, 1h, 1d, 1h30m; a plain number is minutes (max 28d)')
             .setMaxLength(32)
             .setAutocomplete(true)
             .setRequired(true)
@@ -60,7 +63,7 @@ export class TimeoutCommand extends Command {
 
   public override async autocompleteRun(interaction: AutocompleteInteraction) {
     const typed = String(interaction.options.getFocused()).trim().toLowerCase();
-    const parsed = typed ? parseTimeoutDuration(typed) : null;
+    const parsed = typed ? parseTimeoutDuration(typed, { bareMinutes: true }) : null;
     const choices =
       parsed && 'ms' in parsed
         ? [{ name: `${typed} (${formatDuration(parsed.ms)})`, value: typed }]
@@ -78,7 +81,9 @@ export class TimeoutCommand extends Command {
 
     const user = interaction.options.getUser('user', true);
     const reason = interaction.options.getString('reason');
-    const parsed = parseTimeoutDuration(interaction.options.getString('duration', true));
+    const parsed = parseTimeoutDuration(interaction.options.getString('duration', true), {
+      bareMinutes: true,
+    });
     if ('error' in parsed) return respond(interaction, parsed.error);
 
     const target = await resolveTarget(interaction, user, { botActs: true, requireMember: true });
@@ -89,6 +94,11 @@ export class TimeoutCommand extends Command {
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const duration = formatDuration(parsed.ms);
+    // A moderator chose this duration, so it is applied even if it is
+    // shorter than the current timeout; the reply says what it replaced.
+    const replacedUntil = member.isCommunicationDisabled()
+      ? member.communicationDisabledUntilTimestamp
+      : null;
     try {
       await member.timeout(parsed.ms, auditReason(interaction.user, reason));
     } catch (error) {
@@ -96,12 +106,17 @@ export class TimeoutCommand extends Command {
       return respond(interaction, `Timing out <@${user.id}> failed. Check my permissions and role position.`);
     }
 
-    await recordModAction(interaction.client, {
+    const recorded = await recordModAction(interaction.client, {
       action: 'timeout',
       moderatorId: interaction.user.id,
       targetId: user.id,
       reason: `${reason || 'No reason given'} [${duration}]`,
-      extra: [{ name: 'Duration', value: duration }],
+      extra: [
+        { name: 'Duration', value: duration },
+        ...(replacedUntil
+          ? [{ name: 'Replaced timeout until', value: time(Math.floor(replacedUntil / 1000), TimestampStyles.ShortDateTime) }]
+          : []),
+      ],
     });
     const delivered = await notifyUser(
       user,
@@ -110,7 +125,12 @@ export class TimeoutCommand extends Command {
     );
     return respond(
       interaction,
-      `Timed out <@${user.id}> for ${duration}. ${delivered ? 'They were notified by DM.' : "I couldn't DM them."}`
+      joinReply(
+        `Timed out <@${user.id}> for ${duration}. ${delivered ? 'They were notified by DM.' : "I couldn't DM them."}`,
+        replacedUntil !== null &&
+          `This replaces an existing timeout until ${time(Math.floor(replacedUntil / 1000), TimestampStyles.ShortDateTime)}.`,
+        recordNote(recorded)
+      )
     );
   }
 }

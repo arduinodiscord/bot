@@ -10,6 +10,9 @@ import {
   respond,
 } from '../utils/moderation/actions';
 import { clip } from '../utils/moderation/embeds';
+import { joinReply, recordNote } from '../utils/moderation/outcome';
+import { getPrisma } from '../utils/db';
+import { modmailConfig } from '../utils/config';
 
 const HOUR = 60 * 60;
 
@@ -83,7 +86,10 @@ export class BanCommand extends Command {
     const delivered = target.member
       ? await notifyUser(
           user,
-          `You have been banned from **${interaction.guild.name}**.\nReason: ${clip(reason, REASON_MAX)}`
+          `You have been banned from **${interaction.guild.name}**.\nReason: ${clip(reason, REASON_MAX)}` +
+            (modmailConfig.channelId && getPrisma()
+              ? '\nTo appeal, reply here: your message goes to the moderators.'
+              : '')
         )
       : false;
     try {
@@ -100,7 +106,7 @@ export class BanCommand extends Command {
     }
 
     const deleted = DELETE_CHOICES.find((c) => c.value === deleteMessageSeconds)?.name ?? 'None';
-    await recordModAction(interaction.client, {
+    const recorded = await recordModAction(interaction.client, {
       action: 'ban',
       moderatorId: interaction.user.id,
       targetId: user.id,
@@ -115,6 +121,6 @@ export class BanCommand extends Command {
       : delivered
         ? 'They were notified by DM.'
         : "I couldn't DM them.";
-    return respond(interaction, `Banned <@${user.id}>. ${dmNote}`);
+    return respond(interaction, joinReply(`Banned <@${user.id}>. ${dmNote}`, recordNote(recorded)));
   }
 }

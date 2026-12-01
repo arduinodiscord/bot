@@ -8,6 +8,7 @@ import {
   resolveTarget,
   respond,
 } from '../utils/moderation/actions';
+import { joinReply, recordNote } from '../utils/moderation/outcome';
 
 /** /untimeout: lift a member's timeout early. */
 export class UntimeoutCommand extends Command {
@@ -57,12 +58,15 @@ export class UntimeoutCommand extends Command {
       this.container.logger.warn(`/untimeout of ${user.id} failed:`, error);
       return respond(interaction, `Removing the timeout from <@${user.id}> failed.`);
     }
-    await recordModAction(interaction.client, {
+    const recorded = await recordModAction(interaction.client, {
       action: 'untimeout',
       moderatorId: interaction.user.id,
       targetId: user.id,
       reason,
     });
-    return respond(interaction, `Removed the timeout from <@${user.id}>.`);
+    return respond(
+      interaction,
+      joinReply(`Removed the timeout from <@${user.id}>.`, recordNote(recorded))
+    );
   }
 }
