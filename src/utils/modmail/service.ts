@@ -1003,7 +1003,7 @@ async function recordBlockAction(
   expiresAt: Date | null
 ): Promise<void> {
   const until = expiresAt ? `until ${expiresAt.toISOString()}` : action === 'modmail-block' ? 'permanent' : '';
-  const stored = [reason, until].filter(Boolean).join(' — ');
+  const stored = [reason, until].filter(Boolean).join('; ');
   const recordId = await logModerationAction(moderatorId, userId, action, stored);
   await postModActionLog(client, { action, moderatorId, targetId: userId, reason, recordId });
 }
