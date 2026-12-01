@@ -20,11 +20,18 @@ const UNIT_ALIASES: Record<string, string> = {
 
 /**
  * Parse a duration like `10m`, `1h`, `1d`, `1h30m` or `2 days` into
- * milliseconds. Returns null for anything unparseable or zero. Callers
- * enforce their own maximum (see MAX_TIMEOUT_MS).
+ * milliseconds. Returns null for anything unparseable or zero. A unit is
+ * required (modmail and /close rely on that); /timeout also accepts a bare
+ * number as minutes (see parseTimeoutDuration). Callers enforce their own
+ * maximum (see MAX_TIMEOUT_MS).
  */
 export function parseDuration(input: string): number | null {
-  const text = input.trim().toLowerCase();
+  const total = sumDuration(input.trim().toLowerCase());
+  return total !== null && total > 0 ? total : null;
+}
+
+/** Sum a duration text into milliseconds, zero included; null if unparseable. */
+function sumDuration(text: string): number | null {
   if (!text) return null;
   const pattern = /(\d+)\s*([a-z]+)/g;
   let total = 0;
@@ -37,7 +44,7 @@ export function parseDuration(input: string): number | null {
   }
   // Reject leftovers such as "10" (no unit) or "1h foo".
   if (consumed.replace(/\s+/g, '') !== text.replace(/\s+/g, '')) return null;
-  return total > 0 && Number.isSafeInteger(total) ? total : null;
+  return Number.isSafeInteger(total) ? total : null;
 }
 
 /** Format milliseconds as a compact human duration, e.g. `1d 2h`, `10m`. */
@@ -69,18 +76,24 @@ export const DURATION_SUGGESTIONS: readonly { name: string; value: string }[] = 
 ];
 
 /**
- * Parse a timeout duration and check it against Discord's limit. Returns the
- * milliseconds, or a message to show the moderator.
+ * Parse a timeout duration and check it against Discord's limit. With
+ * `bareMinutes`, a plain number is minutes (`/timeout user 10`, as with
+ * YAGPDB); stored settings keep requiring a unit. Returns the milliseconds,
+ * or a message to show the moderator.
  */
 export function parseTimeoutDuration(
-  input: string
+  input: string,
+  { bareMinutes = false }: { bareMinutes?: boolean } = {}
 ): { ms: number } | { error: string } {
-  const ms = parseDuration(input);
+  const text = input.trim().toLowerCase();
+  const ms =
+    bareMinutes && /^\d{1,9}$/.test(text) ? Number(text) * UNIT_MS.m : sumDuration(text);
   if (ms === null)
     return {
-      error: `"${input.slice(0, 40)}" isn't a duration I understand. Use something like 10m, 1h, 1d or 1h30m.`,
+      error: `"${input.slice(0, 40)}" isn't a duration I understand. Use something like 10m, 1h, 1d or 1h30m${bareMinutes ? ' (a plain number means minutes)' : ''}.`,
     };
+  if (ms === 0) return { error: 'The duration has to be longer than 0.' };
   if (ms > MAX_TIMEOUT_MS)
-    return { error: 'Discord timeouts can last at most 28 days.' };
+    return { error: `Timeouts can last at most 28 days (you asked for ${formatDuration(ms)}).` };
   return { ms };
 }

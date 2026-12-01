@@ -37,6 +37,25 @@ test('parseTimeoutDuration enforces the 28-day maximum', () => {
   assert.ok('error' in parseTimeoutDuration('soon'));
 });
 
+test('parseTimeoutDuration reads a bare number as minutes when asked', () => {
+  const opts = { bareMinutes: true };
+  assert.deepEqual(parseTimeoutDuration('10', opts), { ms: 10 * M });
+  assert.deepEqual(parseTimeoutDuration(' 90 ', opts), { ms: 90 * M });
+  assert.deepEqual(parseTimeoutDuration('40320', opts), { ms: MAX_TIMEOUT_MS });
+  assert.ok('error' in parseTimeoutDuration('40321', opts));
+  // Settings values keep requiring a unit.
+  assert.ok('error' in parseTimeoutDuration('10'));
+});
+
+test('parseTimeoutDuration explains zero and too-long durations', () => {
+  for (const zero of ['0', '0m', '0h 0m']) {
+    const result = parseTimeoutDuration(zero, { bareMinutes: true });
+    assert.ok('error' in result && /longer than 0/.test(result.error), zero);
+  }
+  const long = parseTimeoutDuration('30d');
+  assert.ok('error' in long && /28 days/.test(long.error) && /4w 2d/.test(long.error));
+});
+
 test('formatDuration renders compact units', () => {
   assert.equal(formatDuration(10 * M), '10m');
   assert.equal(formatDuration(H + 30 * M), '1h 30m');
