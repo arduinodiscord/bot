@@ -8,8 +8,13 @@ import {
   time,
 } from 'discord.js';
 import { config } from '../utils/config';
-import { fetchOpenHelpPosts } from '../utils/helpPosts';
+import { fetchOpenHelpPostsCached } from '../utils/helpPosts';
 import universalEmbed from '../utils/embed';
+import { Cooldown } from '../utils/cooldown';
+import { isHelperInteraction } from '../utils/interactionRoles';
+
+/** Per-user cooldown; helpers and staff are exempt. */
+const cooldown = new Cooldown(30_000);
 
 const MAX_LISTED = 15;
 
@@ -60,9 +65,18 @@ export class OpenPostsCommand extends Command {
         flags: MessageFlags.Ephemeral,
       });
 
+    const exempt = isHelperInteraction(interaction);
+    const wait = exempt ? 0 : cooldown.remaining(interaction.user.id);
+    if (wait > 0)
+      return interaction.reply({
+        content: `Please wait ${Math.ceil(wait / 1000)}s before using this again.`,
+        flags: MessageFlags.Ephemeral,
+      });
+    if (!exempt) cooldown.record(interaction.user.id);
+
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    const posts = (await fetchOpenHelpPosts(interaction.client)).sort(
+    const posts = [...(await fetchOpenHelpPostsCached(interaction.client))].sort(
       (a, b) => a.lastActivityAt - b.lastActivityAt
     );
 
