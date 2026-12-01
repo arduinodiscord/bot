@@ -64,8 +64,19 @@ npm run dev                   # rebuilds on change (tsc -w) and restarts the bot
 
 Only `BOT_TOKEN` is required (plus `DATABASE_URL`, which Docker wires up, for
 anything that stores data); every other feature self-disables until it is
-configured. Non-secret configuration is moving to a live-updatable settings
-store; for now, [`.env.example`](.env.example) lists the current variables.
+configured.
+
+Everything else is a **setting** stored in the database and changed while the
+bot runs, no restart needed:
+
+- **In Discord:** community managers use `/settings` (`view`, `get`, `set`,
+  `reset`, `history`). Every change is logged to the mod-action log.
+- **On the server:** `docker compose exec bot npm run settings -- list` (also
+  `get`, `set`, `unset`, `history`, `import-env`). A few settings can only be
+  changed here.
+
+See [SETUP.md, section 6b](SETUP.md#6b-settings) for who can use `/settings`,
+the role settings, and the CLI-only settings.
 
 ---
 
@@ -81,6 +92,7 @@ All commands are Discord **slash commands** — type `/` in the server.
 | `/about` | Bot, Node, and version info |
 | `/ping` | Latency & uptime |
 | `/say channel:<#ch> title:… description:…` | **Manage Server** — send a custom embed (optional `fields` as `Name::Value \| Name::Value`, and `thumbnail`) |
+| `/settings view\|get\|set\|reset\|history` | **Manage Server or a manager role** — view and change bot settings live (ephemeral) |
 
 Plus a **"Request more info"** right-click (message context-menu) action that
 posts the `needinfo` checklist to an asker in one click.

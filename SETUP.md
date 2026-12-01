@@ -197,6 +197,7 @@ Type `/` in your server — the bot's commands should appear:
 | Moderation: `/kick` · `/ban`, `/unban` · `/purge` | Kick Members · Ban Members · Manage Messages | Remove members, bulk-delete recent messages |
 | `/automod` | Manage Server | Edit the banned-word list, website denylist and invite allowlist; show rule status |
 | Modmail: `/reply`, `/areply`, `/note`, `/snippet`, `/close`, `/block`, `/unblock`, `/contact` | Moderate Members | Answer and manage modmail tickets (inside a ticket thread) |
+| `/settings` | Manage Server, or a role in `roles.managerRoleIds` | View and change bot settings (see 6b) |
 | `/say` | Manage Server | Send a custom embed as the bot. `description` and field values take a literal `\n` for a line break. `fields` format: `Name::Value \| Name::Value` (e.g. `Rules::Be nice \| Help::Ask in #help`) |
 | **Request more info** (message context menu: right-click a message → **Apps**) | roles in `REQUEST_INFO_ROLE_IDS` and staff (cooldown; none for Manage Messages) | Replies to that message with the `needinfo` checklist for its author |
 
@@ -212,6 +213,79 @@ Open a new thread in a configured help channel. You should see a "Mark Solved" b
 
 **Tag suggestions active?**
 Post a message containing `avrdude` or `stk500` in any channel — the bot should reply with a suggestion button.
+
+---
+
+## 6b. Settings
+
+Apart from secrets (`BOT_TOKEN`, `DATABASE_URL`, the Postgres password),
+everything is a setting stored in the database. Changes apply within a second,
+without a restart (only `core.serverId` needs one). Changing settings needs the
+database; without it the bot runs on the defaults.
+
+### `/settings` in Discord
+
+For community managers: members with **Manage Server**, or a role listed in
+`roles.managerRoleIds`. Everyone can see the command in the `/` menu; it
+refuses anyone else. (It has no default permission so manager-role holders see
+it without extra setup. To hide it from everyone else, go to Server Settings →
+Integrations → the bot → `/settings`, deny `@everyone` and allow your manager
+roles.) All replies are only visible to you.
+
+| Subcommand | What it does |
+|---|---|
+| `view [category]` | All settings (or one category) with current values. Bold = changed from the default. |
+| `get key` | One setting: value, default, allowed values, who changed it last. |
+| `set key value` | Change it. Keys and fixed values autocomplete. |
+| `reset key` | Back to the default. |
+| `history [key]` | The last 20 changes, from Discord and the CLI. |
+
+Values:
+- Channels and roles: mention them (`#help`, `@Helper`) or paste ids.
+- Lists: separate with commas. `set` replaces the whole list, so include the
+  entries you want to keep (`get` shows the current list).
+- `none` clears a channel, role or list.
+- Times are in the unit in the key name (`...Ms` = milliseconds, `...Hours`,
+  `...Days`). Each number has a minimum and maximum; `get` shows them.
+
+Each change is checked first (type, bounds, and a few rules such as score
+thresholds high ≥ medium ≥ low), recorded in the history with who made it, and
+posted to the mod-action log (`logs.modActionChannelId`, or `logs.modChannelId`).
+
+**CLI only.** These can't be changed from Discord, because a wrong value
+could lock everyone out or make the bot fetch an arbitrary address:
+- `core.serverId`
+- `automod.rules.spam.phishingListUrl` (and any future URL setting)
+
+`roles.managerRoleIds` can only be changed by members with Manage Server, not
+by manager-role holders. `@everyone` is refused in the `roles.*` settings.
+
+### Roles
+
+| Setting | Who to list | What it grants |
+|---|---|---|
+| `roles.helperRoleIds` | Helper, Trusted, ... (not self-assignable roles) | Exempt from the text spam checks (their images are still checked), never shown tag suggestions, can use **Request more info**. |
+| `roles.moderatorRoleIds` | Moderators | Fully exempt from automod; modmail staff. Anyone with Manage Messages already counts as a moderator. |
+| `roles.managerRoleIds` | Community managers | Can use `/settings`. Anyone with Manage Server already can. |
+
+Moderation commands (`/warn`, `/ban`, ...) are gated by Discord permissions,
+not by these roles.
+
+### The CLI
+
+On the server, inside the bot container:
+
+```bash
+docker compose exec bot npm run settings -- list [group]
+docker compose exec bot npm run settings -- get <key>
+docker compose exec bot npm run settings -- set <key> <value>
+docker compose exec bot npm run settings -- unset <key>
+docker compose exec bot npm run settings -- history [key]
+docker compose exec bot npm run settings -- import-env --file .env --dry-run
+```
+
+`import-env` moves an old `.env` into the settings. In id lists, entries that
+aren't valid ids are skipped with a warning and the rest are imported.
 
 ---
 
