@@ -32,6 +32,12 @@ export interface SettingDef<T = unknown> {
   description: string;
   /** A live change only takes effect after a restart. */
   restart?: boolean;
+  /**
+   * Only changeable with the CLI (`npm run settings`), never from Discord:
+   * a wrong value could lock everyone out or is security-sensitive.
+   * Every `url` setting is treated as CLI-only too (see isCliOnly).
+   */
+  cliOnly?: boolean;
   /** Legacy environment variable(s) this setting replaces. Several are merged (lists only). */
   env?: readonly string[];
   /** int/number bounds (inclusive). */
@@ -51,7 +57,7 @@ export interface SettingDef<T = unknown> {
   fromEnv?: (raw: string) => T | undefined;
 }
 
-type Common = { description: string; env?: string | readonly string[]; restart?: boolean };
+type Common = { description: string; env?: string | readonly string[]; restart?: boolean; cliOnly?: boolean };
 
 const envList = (env: string | readonly string[] | undefined): readonly string[] | undefined =>
   env === undefined ? undefined : typeof env === 'string' ? [env] : env;
@@ -158,7 +164,9 @@ const rule = <const Id extends string>(id: Id, defaultActions: RuleAction[], wha
   }) as Record<`automod.rules.${Id}.enabled`, SettingDef<boolean>> &
     Record<`automod.rules.${Id}.actions`, SettingDef<RuleAction[]>>;
 
-const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
 
 /** Seed scam keywords for the OCR keyword signal. */
 export const DEFAULT_SCAM_KEYWORDS = [
@@ -186,6 +194,8 @@ export const SETTINGS = {
     env: 'SERVER_ID',
     // Startup work (invite cache, startup check, home-guild caches) targets it.
     restart: true,
+    // A wrong id makes the bot ignore the server, /settings included.
+    cliOnly: true,
   }),
   'core.botCommandsChannelId': snowflake({
     default: '451158319361556491', // Arduino Official Bot Channel
@@ -291,6 +301,7 @@ export const SETTINGS = {
   }),
   'help.needinfoMinChars': int({
     default: 120,
+    max: 2000,
     description: 'Title + opening post shorter than this (and without code/image/URL) counts as thin.',
     env: 'HELP_NEEDINFO_MIN_CHARS',
   }),
@@ -301,11 +312,13 @@ export const SETTINGS = {
   }),
   'help.staleNudgeHours': int({
     default: 72,
+    max: 167,
     description: 'Idle hours before a "still need help?" nudge (must stay below 168).',
     env: 'HELP_STALE_NUDGE_HOURS',
   }),
   'help.staleArchiveHours': int({
     default: 168,
+    max: 168,
     description: 'Idle hours after a nudge, with no human reply, before auto-archiving (at most 168).',
     env: 'HELP_STALE_ARCHIVE_HOURS',
   }),
@@ -313,16 +326,19 @@ export const SETTINGS = {
   // --- Automod: shared ----------------------------------------------------------
   'automod.timeoutMs': int({
     default: HOUR_MS,
+    max: 28 * DAY_MS,
     description: 'How long (ms) automod/console timeouts last.',
     env: 'AUTOMOD_TIMEOUT_MS',
   }),
   'automod.alertCooldownMs': int({
     default: 30_000,
+    max: DAY_MS,
     description: 'Minimum gap (ms) between alerts for the same user.',
     env: 'AUTOMOD_ALERT_COOLDOWN_MS',
   }),
   'automod.newMemberWindowMs': int({
     default: 72 * HOUR_MS,
+    max: 14 * DAY_MS,
     description: 'How long after joining (ms) a member counts as "new" and is scrutinised harder.',
     env: 'AUTOMOD_NEW_MEMBER_WINDOW_MS',
   }),
@@ -336,26 +352,31 @@ export const SETTINGS = {
   // --- Automod: image spam ------------------------------------------------------
   'automod.image.burstThreshold': int({
     default: 3,
+    max: 50,
     description: 'Image messages from one user within the burst window that flag a burst.',
     env: 'AUTOMOD_BURST_THRESHOLD',
   }),
   'automod.image.burstWindowMs': int({
     default: 60_000,
+    max: HOUR_MS,
     description: 'Sliding window (ms) for counting an image burst.',
     env: 'AUTOMOD_BURST_WINDOW_MS',
   }),
   'automod.image.newMemberBurstThreshold': int({
     default: 2,
+    max: 50,
     description: 'Stricter burst threshold for new members (should be <= burstThreshold).',
     env: 'AUTOMOD_NEW_MEMBER_BURST_THRESHOLD',
   }),
   'automod.image.fanoutChannels': int({
     default: 2,
+    max: 50,
     description: 'Distinct channels the same image must appear in to flag a fan-out.',
     env: 'AUTOMOD_FANOUT_CHANNELS',
   }),
   'automod.image.fanoutWindowMs': int({
     default: 120_000,
+    max: HOUR_MS,
     description: 'Sliding window (ms) for cross-channel image fan-out.',
     env: 'AUTOMOD_FANOUT_WINDOW_MS',
   }),
@@ -367,6 +388,7 @@ export const SETTINGS = {
   }),
   'automod.image.phashMaxConcurrency': int({
     default: 3,
+    max: 16,
     description: 'Max concurrent perceptual-hash fetch/decode operations.',
     env: 'AUTOMOD_PHASH_MAX_CONCURRENCY',
   }),
@@ -379,16 +401,19 @@ export const SETTINGS = {
   }),
   'automod.flood.threshold': int({
     default: 5,
+    max: 100,
     description: 'Short messages from one user within the window that flag flooding.',
     env: 'AUTOMOD_FLOOD_THRESHOLD',
   }),
   'automod.flood.windowMs': int({
     default: 15_000,
+    max: 10 * MINUTE_MS,
     description: 'Sliding window (ms) for counting flood messages.',
     env: 'AUTOMOD_FLOOD_WINDOW_MS',
   }),
   'automod.flood.maxChars': int({
     default: 25,
+    max: 2000,
     description: 'Only messages at most this long count toward flooding.',
     env: 'AUTOMOD_FLOOD_MAX_CHARS',
   }),
@@ -406,21 +431,25 @@ export const SETTINGS = {
   }),
   'automod.crosspost.channels': int({
     default: 2,
+    max: 50,
     description: 'Distinct channels a near-identical message must span to flag a repeat.',
     env: 'AUTOMOD_CROSSPOST_CHANNELS',
   }),
   'automod.crosspost.spreadChannels': int({
     default: 3,
+    max: 50,
     description: 'Distinct channels a new member must post substantively in to flag shotgunning.',
     env: 'AUTOMOD_CROSSPOST_SPREAD_CHANNELS',
   }),
   'automod.crosspost.windowMs': int({
     default: 120_000,
+    max: HOUR_MS,
     description: 'Sliding window (ms) for cross-channel detection.',
     env: 'AUTOMOD_CROSSPOST_WINDOW_MS',
   }),
   'automod.crosspost.minChars': int({
     default: 12,
+    max: 2000,
     description: 'Minimum trimmed length for a message to count as a question.',
     env: 'AUTOMOD_CROSSPOST_MIN_CHARS',
   }),
@@ -439,11 +468,13 @@ export const SETTINGS = {
   // --- Automod: cross-user cluster ------------------------------------------------
   'automod.cluster.minUsers': int({
     default: 2,
+    max: 50,
     description: 'Distinct users posting the same image that count as a coordinated cluster.',
     env: 'AUTOMOD_CLUSTER_MIN_USERS',
   }),
   'automod.cluster.windowMs': int({
     default: 120_000,
+    max: HOUR_MS,
     description: 'Sliding window (ms) for cross-user clusters.',
     env: 'AUTOMOD_CLUSTER_WINDOW_MS',
   }),
@@ -482,6 +513,7 @@ export const SETTINGS = {
   }),
   'automod.learning.corpusTarget': int({
     default: 20,
+    max: 10_000,
     description: "Confirmed blocklist fingerprints at which 'auto' learning mode retires.",
     env: 'AUTOMOD_LEARNING_CORPUS_TARGET',
   }),
@@ -499,16 +531,19 @@ export const SETTINGS = {
   }),
   'automod.ocr.timeoutMs': int({
     default: 5000,
+    max: 60_000,
     description: 'Per-image OCR budget (ms).',
     env: 'AUTOMOD_OCR_TIMEOUT_MS',
   }),
   'automod.ocr.maxConcurrency': int({
     default: 2,
+    max: 8,
     description: 'Max concurrent OCR jobs.',
     env: 'AUTOMOD_OCR_MAX_CONCURRENCY',
   }),
   'automod.ocr.imageWidth': int({
     default: 640,
+    max: 4096,
     description: 'Width (px) images are resized to before OCR.',
     env: 'AUTOMOD_OCR_IMAGE_WIDTH',
   }),
@@ -525,6 +560,7 @@ export const SETTINGS = {
   }),
   'automod.rules.noticeSeconds': int({
     default: 10,
+    max: 3600,
     description: 'How long the in-channel rule notice stays before deleting itself.',
     env: 'AUTOMOD_NOTICE_SECONDS',
   }),
@@ -573,27 +609,32 @@ export const SETTINGS = {
   }),
   'automod.rules.spam.timeoutMinutes': int({
     default: 180,
+    max: 28 * 24 * 60,
     description: 'Spam timeout length in minutes.',
     env: 'AUTOMOD_SPAM_TIMEOUT_MINUTES',
   }),
   'automod.rules.spam.kickThreshold': int({
     default: 3,
+    max: 100,
     min: 0,
     description: 'Spam violations within the window that trigger a kick (0 disables).',
     env: 'AUTOMOD_SPAM_KICK_THRESHOLD',
   }),
   'automod.rules.spam.kickWindowMinutes': int({
     default: 2880,
+    max: 14 * 24 * 60,
     description: 'Window (minutes) for counting spam violations.',
     env: 'AUTOMOD_SPAM_KICK_WINDOW_MINUTES',
   }),
   'automod.rules.spam.duplicateThreshold': int({
     default: 4,
+    max: 100,
     description: 'Identical messages in one channel within the window that count as spam.',
     env: 'AUTOMOD_DUPLICATE_THRESHOLD',
   }),
   'automod.rules.spam.duplicateWindowMs': int({
     default: 30_000,
+    max: HOUR_MS,
     description: 'Window (ms) for duplicate messages.',
     env: 'AUTOMOD_DUPLICATE_WINDOW_MS',
   }),
@@ -612,6 +653,7 @@ export const SETTINGS = {
   }),
   'automod.rules.spam.phishingListRefreshHours': int({
     default: 6,
+    max: 168,
     description: 'How often (hours) to refresh the downloaded phishing list.',
     env: 'AUTOMOD_PHISHING_LIST_REFRESH_HOURS',
   }),
@@ -621,11 +663,13 @@ export const SETTINGS = {
   }),
   'automod.rules.mentions.threshold': int({
     default: 5,
+    max: 100,
     description: 'Unique user/role mentions in one message that trip the mentions rule.',
     env: 'AUTOMOD_MENTION_THRESHOLD',
   }),
   'automod.rules.caps.minLetters': int({
     default: 20,
+    max: 2000,
     description: 'Letters (outside code) a message needs before the caps ratio is judged.',
     env: 'AUTOMOD_CAPS_MIN_LETTERS',
   }),
@@ -637,16 +681,19 @@ export const SETTINGS = {
   }),
   'automod.rules.emoji.threshold': int({
     default: 15,
+    max: 200,
     description: 'Emoji in one message that trip the emoji rule.',
     env: 'AUTOMOD_EMOJI_THRESHOLD',
   }),
   'automod.rules.newlines.lineThreshold': int({
     default: 40,
+    max: 2000,
     description: 'Lines (outside code blocks) that trip the newlines rule.',
     env: 'AUTOMOD_LINE_THRESHOLD',
   }),
   'automod.rules.newlines.blankLineThreshold': int({
     default: 10,
+    max: 2000,
     description: 'Blank lines (outside code blocks) that trip the newlines rule.',
     env: 'AUTOMOD_BLANK_LINE_THRESHOLD',
   }),
@@ -659,31 +706,37 @@ export const SETTINGS = {
   }),
   'raid.joinThreshold': int({
     default: 10,
+    max: 1000,
     description: 'Joins within the window that trigger an alert regardless of account age.',
     env: 'RAID_JOIN_THRESHOLD',
   }),
   'raid.joinWindowMs': int({
     default: 60_000,
+    max: HOUR_MS,
     description: 'Sliding window (ms) for counting joins.',
     env: 'RAID_JOIN_WINDOW_MS',
   }),
   'raid.youngThreshold': int({
     default: 5,
+    max: 1000,
     description: 'Young-account joins within the window that trigger an alert.',
     env: 'RAID_YOUNG_THRESHOLD',
   }),
   'raid.youngAccountDays': int({
     default: 7,
+    max: 365,
     description: 'Accounts younger than this many days count as young for the raid trigger.',
     env: 'RAID_YOUNG_ACCOUNT_DAYS',
   }),
   'raid.waveQuietMs': int({
     default: 5 * 60_000,
+    max: HOUR_MS,
     description: 'A raid wave stays open until no join has arrived for this long (ms).',
     env: 'RAID_WAVE_QUIET_MS',
   }),
   'raid.minAccountAgeDays': num({
     default: 0,
+    max: 90,
     min: 0,
     description: 'New-account gate: accounts younger than this many days are flagged (0 = off).',
     env: 'RAID_MIN_ACCOUNT_AGE_DAYS',
@@ -698,6 +751,7 @@ export const SETTINGS = {
   // --- Moderation commands ------------------------------------------------------
   'moderation.warnTimeoutThreshold': int({
     default: 0,
+    max: 100,
     min: 0,
     description: 'Active warnings within the window that make /warn also time out (0 = off).',
     env: 'WARN_TIMEOUT_THRESHOLD',
@@ -709,6 +763,7 @@ export const SETTINGS = {
   }),
   'moderation.warnTimeoutWindowDays': int({
     default: 30,
+    max: 365,
     description: 'Only warnings newer than this many days count toward escalation.',
     env: 'WARN_TIMEOUT_WINDOW_DAYS',
   }),
@@ -728,22 +783,26 @@ export const SETTINGS = {
   }),
   'modmail.retentionDays': int({
     default: 365,
+    max: 3650,
     description: 'Closed tickets and their transcripts are deleted after this many days.',
     env: 'MODMAIL_RETENTION_DAYS',
   }),
   'modmail.ticketLimit': int({
     default: 3,
+    max: 100,
     min: 0,
     description: 'Tickets one user may open within the window (0 = unlimited).',
     env: 'MODMAIL_TICKET_LIMIT',
   }),
   'modmail.ticketLimitHours': int({
     default: 24,
+    max: 168,
     description: 'Window (hours) for the ticket limit.',
     env: 'MODMAIL_TICKET_LIMIT_HOURS',
   }),
   'modmail.confirmSeconds': int({
     default: 300,
+    max: 3600,
     description: 'How long the "Send this to the staff?" confirmation stays clickable.',
     env: 'MODMAIL_CONFIRM_SECONDS',
   }),
@@ -759,6 +818,16 @@ export const SETTING_KEYS = Object.keys(SETTINGS) as SettingKey[];
 export const isSettingKey = (key: string): key is SettingKey => Object.hasOwn(SETTINGS, key);
 
 export const getDef = (key: SettingKey): SettingDef => SETTINGS[key] as SettingDef;
+
+/**
+ * Whether a setting can only be changed with the CLI. URL settings always
+ * are: from Discord they would let anyone with /settings make the bot fetch
+ * an arbitrary address.
+ */
+export const isCliOnly = (key: SettingKey): boolean => {
+  const def = getDef(key);
+  return def.cliOnly === true || def.type === 'url';
+};
 
 /** The group a key is listed under: everything before its last dot. */
 export const groupOf = (key: string): string => key.slice(0, key.lastIndexOf('.'));
@@ -792,6 +861,7 @@ export interface SettingDescription {
   default: unknown;
   description: string;
   restart: boolean;
+  cliOnly: boolean;
   env: string[];
   min?: number;
   max?: number;
@@ -809,6 +879,7 @@ export function describeRegistry(): SettingDescription[] {
       default: def.default,
       description: def.description,
       restart: def.restart ?? false,
+      cliOnly: isCliOnly(key),
       env: [...(def.env ?? [])],
       ...(def.min !== undefined ? { min: def.min } : {}),
       ...(def.max !== undefined ? { max: def.max } : {}),
