@@ -32,7 +32,7 @@ export class ModmailOpenButtonsHandler extends InteractionHandler {
 
     if (!modmailDb())
       return interaction.update({
-        embeds: [systemEmbed("Sorry, the staff can't be reached through the bot right now. Please try again later.", COLORS.failed)],
+        embeds: [systemEmbed("The staff can't be reached through the bot right now. Try again later.", COLORS.failed)],
         components: [],
       });
 
@@ -40,7 +40,7 @@ export class ModmailOpenButtonsHandler extends InteractionHandler {
     const result = await confirmOpen(interaction.client, interaction.user, interaction.channel).catch(
       (error) => {
         this.container.logger.error('Modmail: confirming a ticket failed:', error);
-        return { ok: false, text: "Sorry, something went wrong and your message wasn't sent. Please try again later." };
+        return { ok: false, text: "Something went wrong and your message wasn't sent. Try again later." };
       }
     );
     const embeds = result.ok

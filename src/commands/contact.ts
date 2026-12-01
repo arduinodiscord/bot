@@ -67,7 +67,7 @@ export class ContactCommand extends Command {
     } catch (error) {
       if (error instanceof ModmailError) return ephemeral(interaction, error.message);
       this.container.logger.error('Modmail: /contact failed:', error);
-      return ephemeral(interaction, 'Opening the ticket failed. Check the logs and my permissions in the modmail channel.');
+      return ephemeral(interaction, 'Opening the ticket failed. Check the bot logs and my permissions in the modmail channel.');
     }
   }
 }

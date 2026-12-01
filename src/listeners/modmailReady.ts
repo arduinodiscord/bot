@@ -144,7 +144,7 @@ export class ModmailReadyListener extends Listener {
     if (problems.length === 0) return;
     const text =
       `Modmail privacy warning: ${problems.join(' ')} ` +
-      'Tickets and transcripts should be visible to moderators only (roles.moderatorRoleIds or Moderate Members).';
+      'Tickets and transcripts should be visible to moderators only (roles.moderatorRoleIds or Timeout Members).';
     this.container.logger.warn(text.replace(/<#(\d+)>/g, '$1'));
     await postModmailLog(client, text);
   }

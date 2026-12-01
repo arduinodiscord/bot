@@ -39,7 +39,7 @@ export class UnblockCommand extends Command {
       );
     } catch (error) {
       this.container.logger.error('Modmail: unblocking failed:', error);
-      return ephemeral(interaction, 'Unblocking failed. Check the logs.');
+      return ephemeral(interaction, 'Unblocking failed. Check the bot logs.');
     }
   }
 }

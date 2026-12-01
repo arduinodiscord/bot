@@ -23,6 +23,7 @@ import {
   relayUserMessage,
 } from './service';
 import { toIncoming } from './incoming';
+import { plural } from '../plural';
 
 /**
  * The member's side of modmail, driven by their DMs. Everything per member
@@ -74,7 +75,7 @@ async function handleLocked(message: Message): Promise<void> {
     }
     if (!result.threadMissing) {
       await message.react(FAILED_REACTION).catch(() => undefined);
-      await refuseOnce(message, "Sorry, I couldn't deliver that to the staff right now. Please try again in a few minutes.");
+      await refuseOnce(message, "I couldn't deliver that to the staff right now. Try again in a few minutes.");
       return;
     }
     // The ticket's thread was deleted; fall through and offer a new ticket.
@@ -162,7 +163,7 @@ export function confirmOpen(
       ({ ticket } = opened);
     } catch (error) {
       container.logger.error(`Modmail: opening a ticket for ${user.id} failed:`, error);
-      return { ok: false, text: "Sorry, something went wrong and your message wasn't sent. Please try again later." };
+      return { ok: false, text: "Something went wrong and your message wasn't sent. Try again later." };
     }
 
     let failed = 0;
@@ -177,7 +178,7 @@ export function confirmOpen(
         .catch(() => undefined);
     }
     return failed > 0
-      ? { ok: true, text: `Your conversation is open, but ${failed} message(s) couldn't be delivered. Please send them again.` }
+      ? { ok: true, text: `Your conversation is open, but ${plural(failed, 'message')} couldn't be delivered. Send ${failed === 1 ? 'it' : 'them'} again.` }
       : { ok: true };
   });
 }
