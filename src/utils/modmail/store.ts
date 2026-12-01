@@ -193,6 +193,35 @@ export async function markClosed(
   return prisma.modmailTicket.findUnique({ where: { id: ticketId } });
 }
 
+/** Remember where the close transcript was posted (deleted at retention). */
+export async function setTranscriptMessage(
+  prisma: PrismaClient,
+  ticketId: string,
+  logChannelId: string,
+  logMessageId: string
+): Promise<void> {
+  await prisma.modmailTicket.update({ where: { id: ticketId }, data: { logChannelId, logMessageId } });
+}
+
+/** Closed tickets past retention, oldest first. */
+export function expiredTickets(
+  prisma: PrismaClient,
+  cutoff: Date,
+  take: number
+): Promise<Array<{ id: string; threadId: string; logChannelId: string | null; logMessageId: string | null }>> {
+  return prisma.modmailTicket.findMany({
+    where: { status: 'closed', closedAt: { lt: cutoff } },
+    select: { id: true, threadId: true, logChannelId: true, logMessageId: true },
+    orderBy: { closedAt: 'asc' },
+    take,
+  });
+}
+
+/** Delete a ticket; its messages go with it (ON DELETE CASCADE). */
+export async function deleteTicket(prisma: PrismaClient, id: string): Promise<void> {
+  await prisma.modmailTicket.deleteMany({ where: { id } });
+}
+
 /** Open tickets whose scheduled close has come due. */
 export function dueScheduledCloses(prisma: PrismaClient, now: Date): Promise<TicketRecord[]> {
   return prisma.modmailTicket.findMany({

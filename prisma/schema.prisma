@@ -106,8 +106,9 @@ model AutomodFilter {
 
 // --- Modmail ---
 // Members DM the bot; each conversation is a ticket with a staff thread.
-// Full transcripts are stored. Closed tickets (with their messages) are
-// deleted after MODMAIL_RETENTION_DAYS (default 365) by the retention sweep.
+// Full transcripts are stored. Closed tickets (with their messages, their
+// staff thread and their log-channel transcript) are deleted after
+// modmail.retentionDays (default 365) by the modmail sweep.
 
 enum ModmailTicketStatus {
   open
@@ -140,6 +141,10 @@ model ModmailTicket {
   scheduledCloseBy     String?             @db.VarChar
   scheduledCloseReason String?             @db.VarChar
   scheduledCloseSilent Boolean             @default(false)
+  /// The transcript posted to the log channel on close, deleted with the
+  /// ticket (and its thread) at the retention cutoff.
+  logChannelId         String?             @db.VarChar
+  logMessageId         String?             @db.VarChar
   messages             ModmailMessage[]
 
   @@unique([userId], map: "ModmailTicket_userId_open_key", where: { status: "open" })

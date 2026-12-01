@@ -800,16 +800,75 @@ async function postTranscript(client: Client, ticket: TicketRecord, scheduled: b
     }
     const userTag = user?.tag ?? ticket.userId;
     const text = formatTranscript(ticket, messages, userTag);
-    await channel.send({
+    const sent = await channel.send({
       embeds: [closeSummaryEmbed({ ticket, userTag, counts: countByDirection(messages), scheduled })],
       files: [new AttachmentBuilder(Buffer.from(text, 'utf8'), { name: transcriptFileName(ticket) })],
       allowedMentions: { parse: [] },
     });
+    // So the retention sweep can delete it along with the ticket.
+    await store
+      .setTranscriptMessage(prisma, ticket.id, sent.channelId, sent.id)
+      .catch((error) => log().warn(`Modmail: saving the transcript message id of ticket ${ticket.id} failed:`, error));
     return true;
   } catch (error) {
     log().error(`Modmail: posting the transcript of ticket ${ticket.id} failed:`, error);
     return false;
   }
+}
+
+// --- Retention ---
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Most expired tickets deleted per pass (each costs a few Discord calls). */
+const RETENTION_BATCH = 50;
+
+const isGone = (error: unknown) =>
+  error instanceof DiscordAPIError &&
+  (error.status === 404 ||
+    error.code === RESTJSONErrorCodes.UnknownChannel ||
+    error.code === RESTJSONErrorCodes.UnknownMessage);
+
+/**
+ * Delete closed tickets past modmail.retentionDays: first their Discord
+ * copies (the staff thread and the transcript in the log channel), then the
+ * database rows. The rows go even if a Discord copy couldn't be deleted (the
+ * database promise comes first); what's left is logged for staff to remove.
+ * Returns how many tickets were deleted.
+ */
+export async function pruneExpiredTickets(client: Client, now = Date.now()): Promise<number> {
+  const prisma = getPrisma();
+  if (!prisma) return 0;
+  const cutoff = new Date(now - modmailConfig.retentionDays * DAY_MS);
+  const expired = await store.expiredTickets(prisma, cutoff, RETENTION_BATCH);
+  for (const ticket of expired) {
+    const leftovers: string[] = [];
+    try {
+      const thread = await client.channels.fetch(ticket.threadId);
+      if (thread?.isThread()) await thread.delete('Modmail: ticket past retention');
+    } catch (error) {
+      if (!isGone(error)) {
+        leftovers.push(`thread ${ticket.threadId}`);
+        log().warn(`Modmail: deleting thread ${ticket.threadId} (retention) failed:`, error);
+      }
+    }
+    if (ticket.logChannelId && ticket.logMessageId) {
+      try {
+        const channel = await client.channels.fetch(ticket.logChannelId);
+        if (channel?.isTextBased()) await channel.messages.delete(ticket.logMessageId);
+      } catch (error) {
+        if (!isGone(error)) {
+          leftovers.push(`transcript message ${ticket.logMessageId} in channel ${ticket.logChannelId}`);
+          log().warn(`Modmail: deleting transcript message ${ticket.logMessageId} (retention) failed:`, error);
+        }
+      }
+    }
+    await store.deleteTicket(prisma, ticket.id);
+    if (leftovers.length > 0)
+      log().warn(
+        `Modmail: ticket ${ticket.id} was deleted past retention, but these Discord copies are left and should be deleted by hand: ${leftovers.join('; ')}.`
+      );
+  }
+  return expired.length;
 }
 
 /**
