@@ -65,7 +65,9 @@ const solvedButton = () =>
 /**
  * On a new help thread — a forum post, or a thread opened inside a text help
  * channel — sends a single message with the Mark Solved button and, when the
- * opening post is thin, an inline needinfo checklist in the same embed.
+ * opening post is thin, an inline needinfo checklist in the same embed. The
+ * help assistants fold into the same message: similar solved posts, image
+ * tips, and an explanation of any recognised error (see assist()).
  * Disabled unless a help channel is configured (help.channelIds).
  */
 export class ThreadCreateListener extends Listener {
