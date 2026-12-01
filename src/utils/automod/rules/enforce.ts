@@ -5,7 +5,7 @@ import type { RuleAction } from '../../settings/registry';
 import { deleteIncidentMessages, isAutomodImmune, logModerationAction } from '../console';
 import { buildRuleAlertPayload, createRuleIncident, type RuleOutcome } from './alerts';
 import { hitReason, type RuleHit } from './evaluate';
-import { addViolation, persistViolation } from './violations';
+import { addViolation, automodTimeoutActive, noteAutomodTimeout, persistViolation } from './violations';
 
 /**
  * Carries out a rule hit: delete, notice, DM, violation, timeout, kick and
@@ -139,14 +139,17 @@ export async function enforceHit(target: EnforceTarget, hit: RuleHit): Promise<R
   let kickDue = false;
   if (actions.has('violation') && hit.rule === 'spam') {
     const recorded = addViolation(userId, 'spam');
-    violationId = recorded.id;
-    kickDue = recorded.kick;
-    await persistViolation(recorded, 'spam', botId, userId, reason);
-    outcome.violation = {
-      count: recorded.count,
-      threshold: automodRulesConfig.spamKickThreshold,
-      windowHours: Math.round(automodRulesConfig.spamKickWindowMs / 3_600_000),
-    };
+    // A burst counts once (see addViolation); later hits only delete.
+    if (!recorded.folded) {
+      violationId = recorded.id;
+      kickDue = recorded.kick;
+      await persistViolation(recorded, 'spam', botId, userId, reason);
+      outcome.violation = {
+        count: recorded.count,
+        threshold: automodRulesConfig.spamKickThreshold,
+        windowHours: Math.round(automodRulesConfig.spamKickWindowMs / 3_600_000),
+      };
+    }
   }
 
   // 4. DM before timeout/kick (a kicked user can no longer be messaged).
@@ -164,10 +167,12 @@ export async function enforceHit(target: EnforceTarget, hit: RuleHit): Promise<R
 
   // 5. Timeout.
   let autoTimedOut = false;
-  if (actions.has('timeout') && !kickDue) {
+  // Already in the automod's timeout: don't restart it for every message of the burst.
+  if (actions.has('timeout') && !kickDue && !automodTimeoutActive(userId)) {
     const ms = hit.rule === 'spam' ? automodRulesConfig.spamTimeoutMs : automodConfig.timeoutMs;
     autoTimedOut = await timeoutFor(guild, member, userId, ms, reason);
     if (autoTimedOut) {
+      noteAutomodTimeout(userId, Date.now() + ms);
       outcome.timedOutMs = ms;
       await logModerationAction(botId, userId, 'automod-timeout', reason);
     } else outcome.timeoutFailed = true;
@@ -184,7 +189,10 @@ export async function enforceHit(target: EnforceTarget, hit: RuleHit): Promise<R
       // Fall back to the rule's timeout so the user is at least stopped.
       if (actions.has('timeout')) {
         autoTimedOut = await timeoutFor(guild, member, userId, automodRulesConfig.spamTimeoutMs, reason);
-        if (autoTimedOut) outcome.timedOutMs = automodRulesConfig.spamTimeoutMs;
+        if (autoTimedOut) {
+          noteAutomodTimeout(userId, Date.now() + automodRulesConfig.spamTimeoutMs);
+          outcome.timedOutMs = automodRulesConfig.spamTimeoutMs;
+        }
       }
     }
   }

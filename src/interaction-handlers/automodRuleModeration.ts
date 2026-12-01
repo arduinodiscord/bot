@@ -18,7 +18,7 @@ import {
   type RuleIncident,
 } from '../utils/automod/rules/alerts';
 import { hitReason } from '../utils/automod/rules/evaluate';
-import { revokeViolation } from '../utils/automod/rules/violations';
+import { clearAutomodTimeout, revokeViolation } from '../utils/automod/rules/violations';
 import { clearDuplicateUser } from '../utils/automod/rules/duplicates';
 
 const REQUIRED: Record<string, { flag: bigint; name: string }> = {
@@ -93,6 +93,7 @@ export class AutomodRuleModerationHandler extends InteractionHandler {
           parts.push('Removed the spam violation.');
         clearDuplicateUser(incident.userId);
         if (incident.autoTimedOut) {
+          clearAutomodTimeout(incident.userId);
           const member = await guild.members.fetch(incident.userId).catch(() => null);
           const lifted = await member
             ?.timeout(null, `Automod false positive, marked by ${moderator.tag}`)

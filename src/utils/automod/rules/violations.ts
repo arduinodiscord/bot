@@ -24,6 +24,28 @@ interface Violation {
 }
 
 const byUser = new Map<string, Violation[]>();
+/** When the automod's own timeout of a user ends (ms epoch). */
+const timedOutUntil = new Map<string, number>();
+
+/** One burst counts once: violations closer together than this are folded into one. */
+export const VIOLATION_COOLDOWN_MS = 60_000;
+
+/** Remember that the automod timed a user out until `until`. */
+export function noteAutomodTimeout(userId: string, until: number): void {
+  timedOutUntil.set(userId, until);
+}
+
+/** Whether a timeout the automod applied is still running. */
+export function automodTimeoutActive(userId: string, now = Date.now()): boolean {
+  const until = timedOutUntil.get(userId);
+  if (until === undefined) return false;
+  if (until > now) return true;
+  timedOutUntil.delete(userId);
+  return false;
+}
+
+/** Forget the automod's timeout of a user (a moderator lifted it). */
+export const clearAutomodTimeout = (userId: string): void => void timedOutUntil.delete(userId);
 
 export const VIOLATION_ACTION_PREFIX = 'automod-violation:';
 
@@ -47,11 +69,25 @@ export interface RecordedViolation {
   count: number;
   /** Whether this violation reached the kick threshold. */
   kick: boolean;
+  /**
+   * True when nothing new was recorded: the user already got a violation in
+   * the last minute, or is still in the automod's timeout. `id` is then the
+   * earlier violation's.
+   */
+  folded?: boolean;
 }
 
-/** Record a violation in memory (call `persistViolation` to mirror it). */
+/**
+ * Record a violation in memory (call `persistViolation` to mirror it). A
+ * burst counts once: within VIOLATION_COOLDOWN_MS of the previous violation,
+ * or while the automod's timeout is running, nothing new is added.
+ */
 export function addViolation(userId: string, name: ViolationName, now = Date.now()): RecordedViolation {
   const list = fresh(userId, now);
+  const same = list.filter((v) => v.name === name);
+  const last = same[same.length - 1];
+  if (last && (now - last.at < VIOLATION_COOLDOWN_MS || automodTimeoutActive(userId, now)))
+    return { id: last.id, count: same.length, kick: false, folded: true };
   const violation: Violation = { id: randomUUID(), name, at: now };
   list.push(violation);
   byUser.set(userId, list);
@@ -126,10 +162,12 @@ export async function loadViolations(now = Date.now()): Promise<void> {
 /** Test-only reset. */
 export function __resetViolations(): void {
   byUser.clear();
+  timedOutUntil.clear();
 }
 
 const sweep = setInterval(() => {
   const now = Date.now();
   for (const userId of byUser.keys()) fresh(userId, now);
+  for (const userId of timedOutUntil.keys()) automodTimeoutActive(userId, now);
 }, 30 * 60_000);
 sweep.unref();

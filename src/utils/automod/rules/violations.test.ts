@@ -1,6 +1,14 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { __resetViolations, addViolation, countViolations, removeViolation } from './violations';
+import {
+  VIOLATION_COOLDOWN_MS,
+  __resetViolations,
+  addViolation,
+  automodTimeoutActive,
+  countViolations,
+  noteAutomodTimeout,
+  removeViolation,
+} from './violations';
 import { automodRulesConfig } from '../../config';
 import { describeOutcome } from './alerts';
 import { parsePhishingList, readCapped, refuseSwap, isListedPhishing, __setPhishingList } from './phishingList';
@@ -13,6 +21,28 @@ test('defaults match YAGPDB: kick at 3 spam violations in 48h, 3h timeout', () =
   assert.equal(automodRulesConfig.spamKickThreshold, 3);
   assert.equal(automodRulesConfig.spamKickWindowMs, 48 * HOUR);
   assert.equal(automodRulesConfig.spamTimeoutMs, 3 * HOUR);
+});
+
+test('one burst adds one violation', () => {
+  const first = addViolation('u', 'spam', 0);
+  for (let i = 1; i <= 10; i++) {
+    const again = addViolation('u', 'spam', i * 1000);
+    assert.equal(again.folded, true);
+    assert.equal(again.id, first.id);
+    assert.equal(again.kick, false);
+  }
+  assert.equal(countViolations('u', 'spam', 20_000), 1);
+  // A minute later it counts again.
+  assert.equal(addViolation('u', 'spam', VIOLATION_COOLDOWN_MS).count, 2);
+});
+
+test('no new violation while the automod timeout runs', () => {
+  addViolation('u', 'spam', 0);
+  noteAutomodTimeout('u', 3 * HOUR);
+  assert.ok(automodTimeoutActive('u', HOUR));
+  assert.equal(addViolation('u', 'spam', 2 * HOUR).folded, true);
+  assert.ok(!automodTimeoutActive('u', 3 * HOUR + 1));
+  assert.equal(addViolation('u', 'spam', 3 * HOUR + 1).count, 2);
 });
 
 test('the third violation inside the window kicks', () => {
@@ -34,15 +64,15 @@ test('violations decay out of the window', () => {
 
 test('violations are per user', () => {
   addViolation('a', 'spam', 0);
-  addViolation('a', 'spam', 0);
-  assert.equal(addViolation('b', 'spam', 0).count, 1);
+  addViolation('a', 'spam', HOUR);
+  assert.equal(addViolation('b', 'spam', HOUR).count, 1);
 });
 
 test('"Not a violation" removes it from the count', () => {
   addViolation('u', 'spam', 0);
-  const second = addViolation('u', 'spam', 0);
+  const second = addViolation('u', 'spam', HOUR);
   assert.ok(removeViolation('u', second.id));
-  assert.equal(addViolation('u', 'spam', 0).kick, false);
+  assert.equal(addViolation('u', 'spam', 2 * HOUR).kick, false);
   assert.ok(!removeViolation('u', 'missing'));
 });
 
