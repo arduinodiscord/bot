@@ -245,6 +245,8 @@ export function staffReplyThreadEmbed(input: {
   attachments: readonly StoredAttachment[];
   delivered: boolean;
   label?: string;
+  /** Files that did not reach the user, e.g. "a.zip (too large)". */
+  droppedFiles?: string;
 }): APIEmbed {
   const kind = input.label ?? (input.anonymous ? 'Anonymous reply' : 'Reply');
   const embed: APIEmbed = {
@@ -258,7 +260,14 @@ export function staffReplyThreadEmbed(input: {
     },
     timestamp: new Date().toISOString(),
   };
-  return withAttachments(embed, input.attachments);
+  const withFiles = withAttachments(embed, input.attachments);
+  return input.droppedFiles
+    ? {
+        ...withFiles,
+        color: COLORS.failed,
+        fields: [...(withFiles.fields ?? []), { name: 'Not delivered to the user', value: clip(input.droppedFiles, EMBED_LIMITS.fieldValue) }],
+      }
+    : withFiles;
 }
 
 /** An internal note in the staff thread. */

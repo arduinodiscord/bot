@@ -1,6 +1,7 @@
 import { container } from '@sapphire/framework';
 import type { Client } from 'discord.js';
 import { formatDuration } from '../moderation/duration';
+import { describeDropped } from './attachments';
 import { parseBlockDuration } from './blocks';
 import {
   ModmailError,
@@ -32,10 +33,13 @@ export async function doReply(
   input: StaffReplyInput
 ): Promise<string> {
   try {
-    const { delivered } = await sendStaffReply(client, ticket, input);
-    return delivered
-      ? `Sent${input.anonymous ? ' anonymously' : ''}.`
-      : "Couldn't deliver it: the user's DMs are closed or they blocked the bot. It's recorded in the thread.";
+    const { delivered, droppedFiles } = await sendStaffReply(client, ticket, input);
+    if (!delivered)
+      return "Couldn't deliver it: the user's DMs are closed or they blocked the bot. It's recorded in the thread.";
+    const sent = `Sent${input.anonymous ? ' anonymously' : ''}.`;
+    return droppedFiles.length > 0
+      ? `${sent} These files were not delivered: ${describeDropped(droppedFiles)}.`
+      : sent;
   } catch (error) {
     return failure('sending the reply', error);
   }

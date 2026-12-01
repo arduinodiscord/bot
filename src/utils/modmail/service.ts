@@ -39,6 +39,7 @@ import { modmailHooks } from './hooks';
 import { KeyedLock } from './keyedLock';
 import { PendingOpens } from './pending';
 import { SlidingWindow, ticketRateLimit } from './rateLimit';
+import { describeDropped, planUpload, uploadLimitBytes, withUploadedUrls, type DroppedFile } from './attachments';
 import type { RenderedTagSnippet } from './snippets';
 import { closeIsDue, scheduleClose, userMessageCancelsClose } from './state';
 import * as store from './store';
@@ -64,10 +65,6 @@ export const pendingOpens = new PendingOpens();
 
 /** Serialises opening per member, so racing DMs can't open two tickets. */
 const userLocks = new KeyedLock();
-
-/** Files above this are linked instead of re-uploaded (bot upload limit is 10 MiB). */
-const MAX_FORWARD_BYTES = 8 * 1024 * 1024;
-const MAX_FORWARD_FILES = 10;
 
 /**
  * Ticket waves (a raid DMing the bot): at most this many member-opened
@@ -136,37 +133,49 @@ export async function fetchTicketThread(
   return channel;
 }
 
-/** Files that can be re-uploaded (size-capped), as discord.js file inputs. */
-function forwardableFiles(attachments: readonly StoredAttachment[]) {
-  return attachments
-    .filter((a) => a.size <= MAX_FORWARD_BYTES)
-    .slice(0, MAX_FORWARD_FILES)
-    .map((a) => ({ attachment: a.url, name: a.name }));
-}
+/** discord.js file inputs for re-uploading stored attachments. */
+const asFiles = (attachments: readonly StoredAttachment[]) =>
+  attachments.map((a) => ({ attachment: a.url, name: a.name }));
 
-/** Send to the thread, retrying without files if the re-upload fails. */
-async function sendToThread(
+/**
+ * Send to the thread, re-uploading the files that fit the server's upload
+ * limit (the embed links all of them), and retrying without files if the
+ * upload fails. Returns the thread message id and the attachments to store:
+ * re-uploaded files point at their copy in the thread, which lives as long
+ * as the thread, rather than at the member's DM, which they can delete.
+ */
+async function postToThread(
   thread: ThreadChannel,
   embed: APIEmbed,
   attachments: readonly StoredAttachment[] = []
-): Promise<string | null> {
-  const files = forwardableFiles(attachments);
+): Promise<{ id: string; attachments: StoredAttachment[] } | null> {
+  const { upload } = planUpload(attachments, uploadLimitBytes(thread.guild.premiumTier));
   try {
-    const sent = await thread.send({ embeds: [embed], files, allowedMentions: { parse: [] } });
-    return sent.id;
+    const sent = await thread.send({ embeds: [embed], files: asFiles(upload), allowedMentions: { parse: [] } });
+    return { id: sent.id, attachments: withUploadedUrls(attachments, upload, [...sent.attachments.values()]) };
   } catch (error) {
-    if (files.length === 0) {
+    if (upload.length === 0) {
       log().warn(`Modmail: posting to thread ${thread.id} failed:`, error);
       return null;
     }
+    log().info(`Modmail: re-uploading files to thread ${thread.id} failed, sending links only:`, error);
     const sent = await thread
       .send({ embeds: [embed], allowedMentions: { parse: [] } })
       .catch((retryError) => {
         log().warn(`Modmail: posting to thread ${thread.id} failed:`, retryError);
         return null;
       });
-    return sent?.id ?? null;
+    return sent ? { id: sent.id, attachments: [...attachments] } : null;
   }
+}
+
+/** postToThread when only the message id matters. */
+async function sendToThread(
+  thread: ThreadChannel,
+  embed: APIEmbed,
+  attachments: readonly StoredAttachment[] = []
+): Promise<string | null> {
+  return (await postToThread(thread, embed, attachments))?.id ?? null;
 }
 
 /** Record and post a bookkeeping line; never throws. */
@@ -473,7 +482,7 @@ export async function relayUserMessage(
     await systemLine(client, ticket, 'Scheduled close cancelled: the user replied.', { thread });
   }
 
-  const threadMessageId = await sendToThread(
+  const posted = await postToThread(
     thread,
     userMessageThreadEmbed({
       authorName: author.displayName,
@@ -485,7 +494,7 @@ export async function relayUserMessage(
     }),
     message.attachments
   );
-  if (!threadMessageId) return { ok: false, threadMissing: false };
+  if (!posted) return { ok: false, threadMissing: false };
 
   const record = await store.addMessage(prisma, {
     ticketId: ticket.id,
@@ -493,9 +502,9 @@ export async function relayUserMessage(
     authorId: author.id,
     authorName: author.displayName,
     content: message.content,
-    attachments: message.attachments,
+    attachments: posted.attachments,
     discordMessageId: message.id,
-    threadMessageId,
+    threadMessageId: posted.id,
     createdAt: message.createdAt,
   });
   void modmailHooks.emit('message', { ticket, message: record });
@@ -579,11 +588,14 @@ export async function sendStaffReply(
   client: Client,
   ticket: TicketRecord,
   input: StaffReplyInput
-): Promise<{ delivered: boolean; record: MessageRecord }> {
+): Promise<{ delivered: boolean; record: MessageRecord; droppedFiles: DroppedFile[] }> {
   const prisma = requireDb();
   if (ticket.status !== 'open') throw new ModmailError('This ticket is closed.');
   const guild = await homeGuild(client);
-  const attachments = input.attachments ?? [];
+  const attachments = input.tagSnippet ? [] : (input.attachments ?? []);
+  // DMs get the base upload limit; server boosts don't apply there.
+  const plan = planUpload(attachments, uploadLimitBytes(null));
+  const droppedFiles = [...plan.dropped];
 
   const dmPayload = input.tagSnippet
     ? {
@@ -599,28 +611,33 @@ export async function sendStaffReply(
             guildIconUrl: guild?.iconURL() ?? null,
           }),
         ],
-        files: forwardableFiles(attachments),
       };
 
   let dmMessageId: string | null = null;
   let sentAttachments: StoredAttachment[] = attachments;
-  try {
-    const user = await client.users.fetch(ticket.userId);
-    const sent = await user.send({ ...dmPayload, allowedMentions: { parse: [] } });
-    dmMessageId = sent.id;
-    if (sent.attachments.size > 0)
-      sentAttachments = [...sent.attachments.values()].map((a) => ({
-        name: a.name,
-        url: a.url,
-        size: a.size,
-        contentType: a.contentType ?? null,
-      }));
-  } catch (error) {
-    log().info(`Modmail: DM to ${ticket.userId} failed:`, error);
+  const user = await client.users.fetch(ticket.userId).catch(() => null);
+  if (user) {
+    try {
+      const sent = await user.send({ ...dmPayload, files: asFiles(plan.upload), allowedMentions: { parse: [] } });
+      dmMessageId = sent.id;
+      sentAttachments = withUploadedUrls(attachments, plan.upload, [...sent.attachments.values()]);
+    } catch (error) {
+      log().info(`Modmail: DM to ${ticket.userId} failed${plan.upload.length ? ' (with files)' : ''}:`, error);
+      // Maybe only the files were the problem: send the text alone.
+      if (plan.upload.length > 0) {
+        const sent = await user.send({ ...dmPayload, allowedMentions: { parse: [] } }).catch(() => null);
+        if (sent) {
+          dmMessageId = sent.id;
+          droppedFiles.push(...plan.upload.map((a) => ({ name: a.name, reason: 'upload failed' as const })));
+        }
+      }
+    }
   }
   const delivered = dmMessageId !== null;
 
-  const content = input.tagSnippet ? input.tagSnippet.text : input.content;
+  const text = input.tagSnippet ? input.tagSnippet.text : input.content;
+  const undeliveredNote =
+    delivered && droppedFiles.length > 0 ? `\n[Files not delivered: ${describeDropped(droppedFiles)}]` : '';
   const thread = await fetchTicketThread(client, ticket);
   const threadMessageId =
     thread && thread !== 'missing'
@@ -629,10 +646,11 @@ export async function sendStaffReply(
           staffReplyThreadEmbed({
             staff: input.staff,
             anonymous: input.anonymous,
-            content,
+            content: text,
             attachments: sentAttachments,
             delivered,
             label: input.label,
+            droppedFiles: delivered ? describeDropped(droppedFiles) : undefined,
           })
         )
       : null;
@@ -643,13 +661,13 @@ export async function sendStaffReply(
     authorId: input.staff.id,
     authorName: input.staff.displayName,
     anonymous: input.anonymous,
-    content: delivered ? content : `[NOT DELIVERED] ${content}`,
+    content: delivered ? text + undeliveredNote : `[NOT DELIVERED] ${text}`,
     attachments: sentAttachments,
     discordMessageId: dmMessageId,
     threadMessageId,
   });
   void modmailHooks.emit('message', { ticket, message: record });
-  return { delivered, record };
+  return { delivered, record, droppedFiles: delivered ? droppedFiles : [] };
 }
 
 /** An internal note: posted to the thread and stored, never sent to the member. */
