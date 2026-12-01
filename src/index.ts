@@ -74,8 +74,29 @@ async function main(): Promise<void> {
   await startSettingsSync(DATABASE_URL);
 
   logger.info('Attempting to connect to discord client...');
-  await client.login(BOT_TOKEN);
+  try {
+    await client.login(BOT_TOKEN);
+  } catch (error) {
+    // Usually a wrong BOT_TOKEN, or a privileged intent not enabled in the
+    // Developer Portal. Exit so the container restarts instead of idling.
+    logger.fatal(
+      'Discord login failed. Check BOT_TOKEN and that the Server Members and Message Content intents are enabled:',
+      error
+    );
+    process.exit(1);
+  }
 }
+
+// Last-resort guards. A stray rejected promise is logged and the bot keeps
+// running; an uncaught exception leaves the process in an unknown state, so
+// it is logged and the process exits for the container to restart it cleanly.
+process.on('unhandledRejection', (reason) => {
+  logger.error('Unhandled promise rejection:', reason);
+});
+process.on('uncaughtException', (error) => {
+  logger.fatal('Uncaught exception, exiting:', error);
+  process.exit(1);
+});
 
 main().catch((error) => {
   logger.fatal('Startup failed:', error);
