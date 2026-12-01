@@ -1,6 +1,7 @@
 import { Events, Listener, container } from '@sapphire/framework';
-import { PermissionFlagsBits, type GuildMember, type Message } from 'discord.js';
+import { type GuildMember, type Message } from 'discord.js';
 import { config, automodConfig } from '../utils/config';
+import { isHelper, isModerator } from '../utils/roles';
 import { imageSignatures, isRaidShaped, messageText } from '../utils/automod/signature';
 import { imageFingerprints, fetchEvidence, type ImageFingerprint } from '../utils/automod/phash';
 import { ocrMessage } from '../utils/automod/ocr';
@@ -60,12 +61,16 @@ export class MessageCreateListener extends Listener {
     // Text-flooding and cross-channel question spam run independently of the
     // image automod below: they key off message text, not attachments. A
     // failure in either must not stop the image checks.
-    await this.runFlood(message).catch((error) =>
-      container.logger.error('Automod: flood detector failed:', error)
-    );
-    await this.runCrosspost(message).catch((error) =>
-      container.logger.error('Automod: crosspost detector failed:', error)
-    );
+    // Helpers are exempt from the text spam checks (canned replies in several
+    // help channels are their job), but their images are still checked.
+    if (!(message.member && isHelper(message.member))) {
+      await this.runFlood(message).catch((error) =>
+        container.logger.error('Automod: flood detector failed:', error)
+      );
+      await this.runCrosspost(message).catch((error) =>
+        container.logger.error('Automod: crosspost detector failed:', error)
+      );
+    }
 
     // Nothing below may run before the blocklist has loaded, or a confirmed
     // scam image reposted during startup would be scored as unknown.
@@ -441,10 +446,7 @@ export class MessageCreateListener extends Listener {
   }
 
   private isImmune(member: GuildMember): boolean {
-    if (member.permissions.has(PermissionFlagsBits.ManageMessages)) return true;
-    return automodConfig.immuneRoleIds.some((roleId) =>
-      member.roles.cache.has(roleId)
-    );
+    return isModerator(member);
   }
 
   /** Whether a member is still within the configured "new member" window. */

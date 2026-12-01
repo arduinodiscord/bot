@@ -1,10 +1,10 @@
 import { Events, Listener } from '@sapphire/framework';
+import { isHelper } from '../utils/roles';
 import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
-  PermissionFlagsBits,
   type Message,
 } from 'discord.js';
 import { config } from '../utils/config';
@@ -104,18 +104,8 @@ export class TagSuggestListener extends Listener {
     if (message.guildId !== config.serverId) return;
     if (message.content.length < 10) return;
 
-    // Staff (Manage Messages) are exempt, matching automod's immunity.
-    if (message.member?.permissions.has(PermissionFlagsBits.ManageMessages))
-      return;
-
-    // Members holding a recognised role (Trusted and above) don't need suggestions.
-    // Self-assignable notification roles are intentionally excluded from
-    // suggest.immuneRoleIds so those members are still served suggestions.
-    if (
-      config.suggestImmuneRoleIds.length > 0 &&
-      config.suggestImmuneRoleIds.some((id) => message.member?.roles.cache.has(id))
-    )
-      return;
+    // Helpers and moderators don't need suggestions.
+    if (message.member && isHelper(message.member)) return;
 
     // Respect the ignore-channel list. Check both the message's channel and,
     // for threads, the parent channel so an entire forum can be suppressed.

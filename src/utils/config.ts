@@ -82,13 +82,17 @@ export const config = {
   get suggestIgnoreChannelIds() {
     return getSetting('suggest.ignoreChannelIds');
   },
-  /** Roles whose holders are never shown tag/code/ask suggestions. */
-  get suggestImmuneRoleIds() {
-    return getSetting('suggest.immuneRoleIds');
+  /** Helper roles: exempt from text spam checks, no suggestions, may "Request more info". */
+  get helperRoleIds() {
+    return getSetting('roles.helperRoleIds');
   },
-  /** Roles allowed to use "Request more info" besides staff. Empty = staff only. */
-  get requestInfoRoleIds() {
-    return getSetting('help.requestInfoRoleIds');
+  /** Moderator roles: fully exempt from automod, modmail staff. */
+  get moderatorRoleIds() {
+    return getSetting('roles.moderatorRoleIds');
+  },
+  /** Community manager roles: may change settings with /settings. */
+  get managerRoleIds() {
+    return getSetting('roles.managerRoleIds');
   },
   /**
    * Help channels: forum channels (each post is a thread) or text channels
@@ -163,9 +167,6 @@ export const automodConfig = {
   },
   get alertCooldownMs() {
     return getSetting('automod.alertCooldownMs');
-  },
-  get immuneRoleIds() {
-    return getSetting('automod.immuneRoleIds');
   },
   get newMemberWindowMs() {
     return getSetting('automod.newMemberWindowMs');
@@ -477,10 +478,6 @@ export const modmailConfig = {
   /** Role pinged when a new ticket opens. Optional. */
   get pingRoleId() {
     return getSetting('modmail.pingRoleId');
-  },
-  /** Roles allowed to use modmail besides members with Moderate Members. */
-  get staffRoleIds() {
-    return getSetting('modmail.staffRoleIds');
   },
   /** Closed tickets (and their transcripts) are deleted after this many days. */
   get retentionDays() {

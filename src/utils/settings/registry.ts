@@ -194,6 +194,22 @@ export const SETTINGS = {
     env: 'BOT_COMMANDS_CHANNEL_ID',
   }),
 
+  // --- Roles -----------------------------------------------------------------
+  // One place to say who is who; every feature reads these.
+  'roles.helperRoleIds': snowflakes({
+    description:
+      'Helper roles (Helper, Trusted, ...). Exempt from the text spam checks (their images are still checked), never shown suggestions, can use "Request more info". Not self-assignable roles.',
+    env: ['SUGGEST_IMMUNE_ROLE_IDS', 'REQUEST_INFO_ROLE_IDS'],
+  }),
+  'roles.moderatorRoleIds': snowflakes({
+    description:
+      'Moderator roles. Fully exempt from automod and treated as modmail staff. Members with Manage Messages count as moderators anyway.',
+    env: ['AUTOMOD_IMMUNE_ROLE_IDS', 'MODMAIL_STAFF_ROLE_IDS'],
+  }),
+  'roles.managerRoleIds': snowflakes({
+    description: 'Community manager roles, allowed to change bot settings with /settings. Members with Manage Server always can.',
+  }),
+
   // --- Log channels ---------------------------------------------------------
   'logs.modChannelId': snowflake({
     description: 'Automod console: spam alerts with action buttons. Empty disables ALL automod detection.',
@@ -262,19 +278,11 @@ export const SETTINGS = {
     description: 'Channels (or forum parents) where tag/code/ask suggestions are suppressed.',
     env: 'SUGGEST_IGNORE_CHANNEL_IDS',
   }),
-  'suggest.immuneRoleIds': snowflakes({
-    description: 'Roles never shown suggestions (Trusted, Helper, ...). Not self-assignable roles.',
-    env: 'SUGGEST_IMMUNE_ROLE_IDS',
-  }),
 
   // --- Help channels ----------------------------------------------------------
   'help.channelIds': snowflakes({
     description: 'Help channels (forum or text): solve button, auto-needinfo, stale sweep, /openposts.',
     env: ['HELP_CHANNEL_IDS', 'HELP_FORUM_CHANNEL_IDS'],
-  }),
-  'help.requestInfoRoleIds': snowflakes({
-    description: 'Roles allowed to use "Request more info" (staff always can; empty = staff only).',
-    env: 'REQUEST_INFO_ROLE_IDS',
   }),
   'help.autoNeedinfo': bool({
     default: false,
@@ -312,10 +320,6 @@ export const SETTINGS = {
     default: 30_000,
     description: 'Minimum gap (ms) between alerts for the same user.',
     env: 'AUTOMOD_ALERT_COOLDOWN_MS',
-  }),
-  'automod.immuneRoleIds': snowflakes({
-    description: 'Roles whose members are never inspected or actioned by the automod.',
-    env: 'AUTOMOD_IMMUNE_ROLE_IDS',
   }),
   'automod.newMemberWindowMs': int({
     default: 72 * HOUR_MS,
@@ -721,10 +725,6 @@ export const SETTINGS = {
   'modmail.pingRoleId': snowflake({
     description: 'Role pinged when a new ticket opens. Optional.',
     env: 'MODMAIL_PING_ROLE_ID',
-  }),
-  'modmail.staffRoleIds': snowflakes({
-    description: 'Roles allowed to use modmail besides members with Moderate Members.',
-    env: 'MODMAIL_STAFF_ROLE_IDS',
   }),
   'modmail.retentionDays': int({
     default: 365,

@@ -1,3 +1,4 @@
+import { isModerator } from '../utils/roles';
 import {
   InteractionHandler,
   InteractionHandlerTypes,
@@ -14,7 +15,7 @@ import {
   type Guild,
   type GuildMember,
 } from 'discord.js';
-import { config, automodConfig, joinRaidConfig } from '../utils/config';
+import { config, joinRaidConfig } from '../utils/config';
 import { logModerationAction } from '../utils/automod/console';
 import {
   buildRaidAlertPayload,
@@ -46,9 +47,7 @@ interface ParsedButton {
 }
 
 /** Staff or an automod-immune role: never kicked in bulk. */
-const isImmune = (member: GuildMember): boolean =>
-  member.permissions.has(PermissionFlagsBits.ManageMessages) ||
-  automodConfig.immuneRoleIds.some((id) => member.roles.cache.has(id));
+const isImmune = (member: GuildMember): boolean => isModerator(member);
 
 export class JoinRaidHandler extends InteractionHandler {
   public constructor(context: InteractionHandler.LoaderContext, options: InteractionHandler.Options) {

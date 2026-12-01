@@ -1,5 +1,5 @@
 import { PermissionFlagsBits, type Interaction } from 'discord.js';
-import { modmailConfig } from '../config';
+import { config } from '../config';
 
 /** Everything the staff decision needs, as plain data (unit-testable). */
 export interface StaffCheckInput {
@@ -7,7 +7,7 @@ export interface StaffCheckInput {
   hasModerateMembers: boolean;
   /** The member's role ids. */
   roleIds: readonly string[];
-  /** Roles configured as modmail staff (modmail.staffRoleIds). */
+  /** Roles configured as moderators (roles.moderatorRoleIds). */
   staffRoleIds: readonly string[];
 }
 
@@ -30,6 +30,6 @@ export function interactionIsStaff(interaction: Interaction): boolean {
     hasModerateMembers:
       interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers) ?? false,
     roleIds: [...interaction.member.roles.cache.keys()],
-    staffRoleIds: modmailConfig.staffRoleIds,
+    staffRoleIds: config.moderatorRoleIds,
   });
 }

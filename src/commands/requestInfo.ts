@@ -17,7 +17,7 @@ import { config } from '../utils/config';
 export function mayRequestInfo(
   isStaff: boolean,
   roleIds: readonly string[],
-  allowed: readonly string[] = config.requestInfoRoleIds
+  allowed: readonly string[] = config.helperRoleIds
 ): boolean {
   return isStaff || roleIds.some((id) => allowed.includes(id));
 }

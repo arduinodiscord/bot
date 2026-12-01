@@ -17,7 +17,7 @@ test('maps env names to keys and parses per type', () => {
   });
   assert.deepEqual(planned(p), {
     'automod.flood.threshold': 8,
-    'automod.immuneRoleIds': ['123456789012345678', '223456789012345678'],
+    'roles.moderatorRoleIds': ['123456789012345678', '223456789012345678'],
     'automod.rules.spam.actions': ['delete', 'alert'],
     'help.staleNudgeHours': 48,
     'logs.modChannelId': '123456789012345678',

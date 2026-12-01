@@ -3,7 +3,6 @@ import {
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
-  PermissionFlagsBits,
   TimestampStyles,
   time,
   type Client,
@@ -14,6 +13,7 @@ import {
 import { container } from '@sapphire/framework';
 import { automodConfig } from '../config';
 import { getPrisma } from '../db';
+import { isModerator } from '../roles';
 import type { Incident, IncidentLevel } from './incidents';
 
 /** Embed color driven by confidence tier rather than incident level. */
@@ -318,8 +318,7 @@ export async function timeoutMember(
  * or any configured immune role.
  */
 export function isAutomodImmune(member: GuildMember): boolean {
-  if (member.permissions.has(PermissionFlagsBits.ManageMessages)) return true;
-  return automodConfig.immuneRoleIds.some((id) => member.roles.cache.has(id));
+  return isModerator(member);
 }
 
 /**
