@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MAX_TEMP_BAN_MS,
   MAX_TIMEOUT_MS,
   formatDuration,
+  parseBanDuration,
   parseDuration,
   parseTimeoutDuration,
 } from './duration';
@@ -54,6 +56,16 @@ test('parseTimeoutDuration explains zero and too-long durations', () => {
   }
   const long = parseTimeoutDuration('30d');
   assert.ok('error' in long && /28 days/.test(long.error) && /4w 2d/.test(long.error));
+});
+
+test('parseBanDuration needs a unit and allows up to a year', () => {
+  assert.deepEqual(parseBanDuration('7d'), { ms: 7 * D });
+  assert.deepEqual(parseBanDuration('365d'), { ms: MAX_TEMP_BAN_MS });
+  const bare = parseBanDuration('7');
+  assert.ok('error' in bare && /7d/.test(bare.error));
+  assert.ok('error' in parseBanDuration('366d'));
+  assert.ok('error' in parseBanDuration('0d'));
+  assert.ok('error' in parseBanDuration('soon'));
 });
 
 test('formatDuration renders compact units', () => {

@@ -12,6 +12,7 @@ import { startStaleHelpSweep } from '../utils/staleHelpSweep';
 import { runStartupCheck, watchSettingsForStartupCheck } from '../utils/startupCheck';
 import { onSettingChange } from '../utils/settings/store';
 import { startRetentionSweep } from '../utils/retention';
+import { startTempBanSweep } from '../utils/moderation/tempBanSweep';
 import { config, BUILD_DATE, BUILD_SHA, automodConfig } from '../utils/config';
 
 export class ReadyListener extends Listener {
@@ -49,6 +50,8 @@ export class ReadyListener extends Listener {
     await this.fillInviteCache(client);
     // Begin nudging/auto-archiving stale help posts (no-op unless configured).
     startStaleHelpSweep(client);
+    // Lift expired temporary bans (no-op without a database).
+    startTempBanSweep(client);
     this.watchSettings(client);
   }
 

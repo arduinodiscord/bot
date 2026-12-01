@@ -45,6 +45,15 @@ export async function pruneExpiredData(now = Date.now()): Promise<void> {
     container.logger.error('Retention: pruning expired data failed:', error);
   }
 
+  // Temporary-ban schedules are only needed until the ban ends or is lifted.
+  try {
+    const done = await prisma.tempBan.deleteMany({ where: { done: true } });
+    if (done.count > 0)
+      container.logger.info(`Retention: pruned ${done.count} finished temporary-ban schedule(s).`);
+  } catch (error) {
+    container.logger.error('Retention: pruning temporary-ban schedules failed:', error);
+  }
+
   // Modmail: closed tickets past retention (messages go with them via the
   // ON DELETE CASCADE foreign key), and blocks that have expired.
   const modmailCutoff = new Date(now - RETENTION.modmailDays * DAY_MS);

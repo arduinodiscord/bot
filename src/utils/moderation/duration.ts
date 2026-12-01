@@ -97,3 +97,28 @@ export function parseTimeoutDuration(
     return { error: `Timeouts can last at most 28 days (you asked for ${formatDuration(ms)}).` };
   return { ms };
 }
+
+/** Longest temporary ban: a year. Longer than that, ban permanently. */
+export const MAX_TEMP_BAN_MS = 365 * UNIT_MS.d;
+
+/**
+ * Parse a temporary-ban duration (same syntax as /timeout, up to 365 days).
+ * A unit is required: a bare "7" is far more likely to mean days than
+ * minutes, so it is refused rather than guessed.
+ */
+export function parseBanDuration(input: string): { ms: number } | { error: string } {
+  const text = input.trim().toLowerCase();
+  if (/^\d+$/.test(text))
+    return { error: `Add a unit to the ban duration, e.g. ${text}d for ${text} days.` };
+  const ms = sumDuration(text);
+  if (ms === null)
+    return {
+      error: `"${input.slice(0, 40)}" isn't a duration I understand. Use something like 12h, 7d or 2w.`,
+    };
+  if (ms === 0) return { error: 'The duration has to be longer than 0.' };
+  if (ms > MAX_TEMP_BAN_MS)
+    return {
+      error: `Temporary bans can last at most 365 days (you asked for ${formatDuration(ms)}). Leave the duration out for a permanent ban.`,
+    };
+  return { ms };
+}

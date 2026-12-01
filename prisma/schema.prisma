@@ -90,6 +90,25 @@ model ModerationAction {
   @@index([targetId, time])
 }
 
+/// A scheduled unban for a temporary /ban. The sweep unbans the user once
+/// unbanAt passes and marks the row done; /unban and a new /ban of the same
+/// user also mark it done. Done rows are pruned by the retention sweep.
+model TempBan {
+  id                 String   @id @default(uuid())
+  userId             String   @db.VarChar
+  guildId            String   @db.VarChar
+  unbanAt            DateTime @db.Timestamptz(6)
+  moderatorId        String   @db.VarChar
+  reason             String?  @db.VarChar
+  /// The ModerationAction row of the ban, when it was stored.
+  moderationActionId String?  @db.VarChar
+  done               Boolean  @default(false)
+  createdAt          DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([done, unbanAt])
+  @@index([userId, guildId])
+}
+
 /// Staff-curated automod text-rule lists (never the messages that matched them).
 /// `type` is "word" (banned word/phrase), "domain" (website denylist, subdomains
 /// included) or "invite-allow" (invite code always allowed). `matchMode` is

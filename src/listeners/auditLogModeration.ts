@@ -3,6 +3,8 @@ import type { Guild, GuildAuditLogsEntry } from 'discord.js';
 import { isHomeGuild } from '../utils/homeGuild';
 import { recordModAction } from '../utils/moderation/actions';
 import { nativeModAction } from '../utils/moderation/nativeActions';
+import { cancelTempBans } from '../utils/moderation/tempBans';
+import { getPrisma } from '../utils/db';
 
 /**
  * Record bans, unbans, kicks and timeouts done with Discord's own UI (right
@@ -30,6 +32,12 @@ export class AuditLogModerationListener extends Listener {
       Date.now()
     );
     if (!record) return;
+    // A ban lifted by hand ends any temporary-ban schedule for it.
+    const prisma = getPrisma();
+    if (record.action === 'unban' && prisma)
+      await cancelTempBans(prisma, record.targetId, guild.id).catch((error) =>
+        this.container.logger.error(`Audit log: cancelling the temp ban of ${record.targetId} failed:`, error)
+      );
     const outcome = await recordModAction(this.container.client, record);
     if (outcome.saveFailed || outcome.logFailed)
       this.container.logger.warn(
