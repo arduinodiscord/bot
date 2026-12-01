@@ -41,6 +41,8 @@ export class MemberAddListener extends Listener {
       accountCreatedAt: member.user.createdTimestamp,
       joinedAt: member.joinedTimestamp ?? Date.now(),
     });
+    // A wave that just ended: refresh its alert once (title, no "updates" note).
+    if (decision.action !== 'update' && decision.closed) scheduleRaidAlertUpdate(decision.closed);
     if (decision.action === 'alert') void sendRaidAlert(decision.wave);
     else if (decision.action === 'update') scheduleRaidAlertUpdate(decision.wave);
   }

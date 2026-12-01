@@ -133,3 +133,37 @@ test('masked links: flagged only when the text shows a different domain', () => 
   // Lookalike characters in the text are folded before comparing.
   assert.equal(findMaskedLinkMismatch('[dіscord.com](https://discord.com/x)'), null);
 });
+
+test('links wrapped in markdown emphasis, strike or spoilers are extracted', () => {
+  for (const text of [
+    '_https://dlscord.com/gift_',
+    '__https://dlscord.com__',
+    '*https://dlscord.com*',
+    '**https://dlscord.com/x**',
+    '~~https://dlscord.com~~',
+    '||https://dlscord.com||',
+    '***__https://dlscord.com__***',
+    '_dlscord.com_',
+    'x_https://dlscord.com',
+    '(_https://dlscord.com_)',
+  ])
+    assert.deepEqual(extractHosts(text), ['dlscord.com'], text);
+  // Underscores inside a path or identifier don't split it.
+  assert.deepEqual(extractHosts('https://github.com/foo/my_evil.ru_notes'), ['github.com']);
+});
+
+test('invites wrapped in markdown keep the right code', () => {
+  const codes = (text: string) => extractInvites(text).map((i) => i.code);
+  assert.deepEqual(codes('_discord.gg/arduino_'), ['arduino']);
+  assert.deepEqual(codes('||discord.gg/AbC||'), ['AbC']);
+  assert.deepEqual(codes('**https://discord.gg/AbC**'), ['AbC']);
+});
+
+test('markers inside a URL are not split: userinfo still points at the real host', () => {
+  assert.deepEqual(extractHosts('https://discord.com_@evil.ru'), ['evil.ru']);
+  assert.deepEqual(extractHosts('https://*@evil.ru'), ['evil.ru']);
+  assert.deepEqual(extractHosts('_https://discord.com_@evil.ru_'), ['evil.ru']);
+  assert.deepEqual(extractHosts('__https://x.ru__'), ['x.ru']);
+  assert.deepEqual(extractHosts('||https://evil.ru||'), ['evil.ru']);
+  assert.deepEqual(extractHosts('~~https://evil.ru~~'), ['evil.ru']);
+});

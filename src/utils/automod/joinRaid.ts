@@ -43,6 +43,8 @@ export interface RaidWave {
   /** Joins beyond the cap, counted but not listed or kickable. */
   overflow: number;
   dismissed: boolean;
+  /** When the wave ended (rate fell under the trigger, it went quiet, hit the length cap, or was dismissed). */
+  closedAt: number | null;
   /** Set once a kick has started, so two moderators can't run it twice. */
   kickStarted: boolean;
   /** Alert message in the mod-log channel, once sent. */
@@ -51,13 +53,16 @@ export interface RaidWave {
   actions: string[];
 }
 
+/** `closed` is a wave this join ended, so its alert can be refreshed. */
 export type JoinDecision =
-  | { action: 'none' }
-  | { action: 'alert'; wave: RaidWave }
+  | { action: 'none'; closed?: RaidWave }
+  | { action: 'alert'; wave: RaidWave; closed?: RaidWave }
   | { action: 'update'; wave: RaidWave };
 
 /** Most accounts one wave lists and can kick, as a blast-radius limit. */
 export const MAX_WAVE_MEMBERS = 500;
+/** Longest one wave runs; a raid still going after this starts a new wave and alert. */
+export const MAX_WAVE_MS = 15 * 60 * 1000;
 /** How long a wave's buttons keep working after its last join. */
 export const WAVE_RETENTION_MS = 24 * 60 * 60 * 1000;
 
@@ -83,7 +88,12 @@ export class JoinRaidTracker {
     private readonly newWaveId: (now: number) => string = defaultWaveId
   ) {}
 
-  /** Record one join and decide whether to alert, update the open alert, or do nothing. */
+  /**
+   * Record one join and decide whether to alert, update the open alert, or do
+   * nothing. An open wave ends when the join rate drops back under the
+   * trigger, when no join arrives for waveQuietMs, or after MAX_WAVE_MS; only
+   * joins made while it was open are part of it.
+   */
   public record(join: JoinRecord): JoinDecision {
     const now = join.joinedAt;
     this.prune(now);
@@ -92,16 +102,25 @@ export class JoinRaidTracker {
     this.recent = this.recent.filter((j) => j.userId !== join.userId);
     this.recent.push(join);
 
-    const open = this.current;
-    if (open && now - open.lastJoinAt <= this.thresholds.waveQuietMs) {
-      open.lastJoinAt = now;
-      this.addToWave(open, join);
-      return open.dismissed ? { action: 'none' } : { action: 'update', wave: open };
-    }
-    this.current = null;
-
     const trigger = this.trigger();
-    if (!trigger) return { action: 'none' };
+    let closed: RaidWave | undefined;
+    const open = this.current;
+    if (open) {
+      const ongoing =
+        trigger !== null &&
+        now - open.lastJoinAt <= this.thresholds.waveQuietMs &&
+        now - open.startedAt < MAX_WAVE_MS;
+      if (ongoing) {
+        open.lastJoinAt = now;
+        this.addToWave(open, join);
+        return { action: 'update', wave: open };
+      }
+      open.closedAt = now;
+      this.current = null;
+      closed = open;
+    }
+
+    if (!trigger) return { action: 'none', closed };
 
     const wave: RaidWave = {
       id: this.newWaveId(now),
@@ -111,6 +130,7 @@ export class JoinRaidTracker {
       joins: [],
       overflow: 0,
       dismissed: false,
+      closedAt: null,
       kickStarted: false,
       alertMessageId: null,
       actions: [],
@@ -118,7 +138,22 @@ export class JoinRaidTracker {
     for (const j of this.recent) this.addToWave(wave, j);
     this.current = wave;
     this.waves.set(wave.id, wave);
-    return { action: 'alert', wave };
+    return { action: 'alert', wave, closed };
+  }
+
+  /**
+   * A moderator dismissed the wave: it ends, and the joins so far no longer
+   * count, so only a fresh burst raises a new alert.
+   */
+  public dismiss(id: string, now: number): void {
+    const wave = this.waves.get(id);
+    if (!wave) return;
+    wave.dismissed = true;
+    wave.closedAt ??= now;
+    if (this.current === wave) {
+      this.current = null;
+      this.recent = [];
+    }
   }
 
   public getWave(id: string): RaidWave | undefined {
@@ -187,10 +222,11 @@ export function buildRaidAlertEmbed(
       ? `${thresholds.joinThreshold}+ joins within ${windowSeconds}s`
       : `${thresholds.youngThreshold}+ accounts younger than ${days(thresholds.youngAccountMs)} days joined within ${windowSeconds}s`;
 
+  const until = wave.closedAt ? ` until <t:${Math.floor(wave.lastJoinAt / 1000)}:T>` : '';
   const header =
-    `**${total}** account(s) joined since <t:${Math.floor(wave.startedAt / 1000)}:T>, ` +
+    `**${total}** account(s) joined from <t:${Math.floor(wave.startedAt / 1000)}:T>${until}, ` +
     `${young} younger than ${days(thresholds.youngAccountMs)} days.` +
-    (wave.dismissed ? '' : ' This alert updates as more accounts join.') +
+    (wave.closedAt ? '' : ' This alert updates as more accounts join.') +
     '\n\n';
   const lines = wave.joins.map(
     (j) =>
@@ -201,7 +237,7 @@ export function buildRaidAlertEmbed(
   const overflowNote = wave.overflow > 0 ? `\n(${wave.overflow} more not tracked)` : '';
 
   const embed = new EmbedBuilder()
-    .setTitle(wave.dismissed ? 'Join raid alert (dismissed)' : 'Possible join raid')
+    .setTitle(wave.dismissed ? 'Join raid alert (dismissed)' : wave.closedAt ? 'Possible join raid (ended)' : 'Possible join raid')
     .setColor(wave.dismissed ? 0x868e96 : 0xe03131)
     .setDescription(header + list + overflowNote)
     .addFields({ name: 'Trigger', value: triggerText })

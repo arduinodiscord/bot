@@ -22,7 +22,7 @@ Helpful tags, moderation, automod, logs, modmail and server automation — built
 |---|---|
 | 🏷️ **Slash-command tags** | Curated troubleshooting guides (`/tag`) — AVRDUDE errors, level shifters, powering boards, and more |
 | 🛡️ **Image-spam automod** | Catches the image-cluster spam wave with burst + cross-channel fan-out + perceptual-hash detection, and a one-click moderator console |
-| 🚫 **Automod text rules** | The server's old YAGPDB rules: phishing/lookalike links, foreign invites, masked links, duplicates, a website denylist and Discord AutoMod hits → delete + 3h timeout, kick on repeat; plus banned words, mentions, caps, emoji and newline limits |
+| 🚫 **Automod text rules** | The server's old YAGPDB rules: phishing/lookalike links, foreign invites, masked links, duplicates and a website denylist → delete + 3h timeout, kick on repeat; plus banned words, mass mentions and Zalgo |
 | 🔨 **Moderation commands** | `/warn` (with optional auto-timeout escalation), `/warnings`, `/timeout`, `/kick`, `/ban`, `/purge`… every action logged to a mod-action channel |
 | 📜 **Logs** | Message edits/deletes/bulk deletes, member nickname/role/name/timeout changes, join/leave with invite source |
 | 🚨 **Join-raid detection** | Alerts on a wave of joins (or of young accounts), with buttons to raise verification or kick the wave; optional minimum account age |
@@ -202,24 +202,30 @@ Short greetings and reactions (below `MIN_CHARS`) are ignored.
 ## 🚫 Automod text rules
 
 A port of the server's YAGPDB AutoMod setup (`src/utils/automod/rules/`). Needs
-`MOD_LOG_CHANNEL_ID`; staff and immune roles are exempt, and edited messages are
-checked again.
+`MOD_LOG_CHANNEL_ID`; staff and immune roles are exempt. Edited and forwarded
+messages are checked too.
 
-- **Spam** (one composite rule) — phishing and Discord/Steam lookalike links
+- **Spam** (one composite rule): phishing and Discord/Steam lookalike links
   (plus an optional downloaded phishing list), invites to other servers, masked
-  links that open a different domain than they show, the same message repeated
-  in one channel, a staff-managed website denylist, an invite in a joining
-  member's name, and messages Discord's own AutoMod flagged. A hit **deletes,
-  DMs, times out for 3 hours, records a violation and alerts mods**; **3
-  violations in 48 hours kick**.
-- **Soft Block** — single-line `# heading` messages are deleted silently.
-- **Banned words** (empty by default), **mass mentions**, **caps**, **emoji**
-  and **newlines** — delete with a short self-deleting notice.
+  links that open a different site than they show, the same message repeated
+  in one channel, a staff-managed website denylist, and an invite in a
+  member's name. A hit **deletes, DMs, times out for 3 hours, records a
+  violation and alerts mods**; **3 violations in 48 hours kick**. A burst
+  counts as one violation. A masked link between two ordinary sites, or an
+  invite Discord can't look up right now, only alerts. Discord's own AutoMod
+  hits can be added as a trigger (off by default).
+- **Banned words** (empty by default; code is ignored), **mass mentions** and
+  **Zalgo text**: delete with a short self-deleting notice. An
+  `@everyone`/`@here` from someone who can't ping only counts with a link.
+- **Caps** and **emoji**: available, off by default.
+
+Only Spam records violations. Official sites (arduino.cc, github.com,
+discord.com, youtube.com and others) can't be denylisted.
 
 Each rule's actions and thresholds are tunable, and staff edit the
 banned-word list, website denylist and invite allowlist live with
 `/automod filter` (saved to Postgres when connected, in memory otherwise).
-Alerts carry **Time out / Ban / Not a violation** buttons.
+Alerts carry **Time out / Ban / Not a violation** buttons (Ban asks to confirm).
 
 ---
 
@@ -236,7 +242,9 @@ Alerts carry **Time out / Ban / Not a violation** buttons.
 - **Member log** — nickname, role, username/display-name and timeout changes.
 - **Join-raid detection** — a burst of joins, or of young accounts, posts one
   alert per wave to the mod-log with **Raise verification level / Restore /
-  Kick listed accounts / Dismiss** buttons. An optional minimum account age
+  Kick listed accounts / Dismiss** buttons. A wave ends when joins slow down,
+  after 15 minutes, or when dismissed; the kick only covers accounts that
+  joined during the wave. An optional minimum account age
   flags (or kicks) brand-new accounts as they join.
 
 ---

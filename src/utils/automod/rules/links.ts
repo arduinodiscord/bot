@@ -1,4 +1,5 @@
 import { domainToASCII, domainToUnicode } from 'node:url';
+import { registrableDomain, sameSite } from './domains';
 import { foldConfusables, stripInvisible } from './normalize';
 
 /**
@@ -38,12 +39,26 @@ export function canonicalDomainEntry(entry: string): string | null {
   return canonicalHost(value);
 }
 
-const URL_RE = /\bhttps?:\/\/[^\s<>"'`]+/gi;
+/**
+ * Markdown emphasis, strike and spoiler markers (`_`, `*`, `~`, `|`) at the
+ * outer edges of a whitespace-separated token: "_x.ru_", "__x.ru__",
+ * "||discord.gg/x||". Discord renders the link inside them. Markers inside a
+ * token are never touched: "https://discord.com_@evil.ru" opens evil.ru, and
+ * splitting it would hide that.
+ */
+const LEADING_MARKERS = /(^|[\s([])[*_~|]+/g;
+const TRAILING_MARKERS = /[*_~|]+(?=$|[\s)\].,;:!?])/g;
+
+/** Deobfuscated text with markdown markers at token edges blanked out (for bare domains and invites). */
+const edgeStripped = (clean: string): string =>
+  clean.replace(LEADING_MARKERS, '$1 ').replace(TRAILING_MARKERS, ' ');
+
+const URL_RE = /(?<![a-z0-9])https?:\/\/[^\s<>"'`]+/gi;
 const BARE_DOMAIN_RE = /(?<![\p{L}\p{N}_@.-])((?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+[\p{L}][\p{L}\p{N}-]{1,62})(?![\p{L}\p{N}_-])/gu;
 
 /** Host of a URL-ish string, honouring userinfo ("https://discord.com@evil.ru" is evil.ru). */
 export function hostOfUrl(url: string): string | null {
-  const cleaned = url.replace(/[)\].,;:!?'"]+$/, '');
+  const cleaned = url.replace(/[)\].,;:!?'"*_~|]+$/, '');
   try {
     const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
     return canonicalHost(new URL(withScheme).hostname);
@@ -69,12 +84,15 @@ const TEXT_TLDS = new Set(
  * "discord.js", "Serial.print", "config.h") are never read as hosts.
  */
 export function extractHosts(text: string): string[] {
-  const clean = deobfuscate(text);
+  const deobfuscated = deobfuscate(text);
   const hosts = new Set<string>();
-  for (const match of clean.matchAll(URL_RE)) {
+  // Whole URL tokens: the lookbehind lets "_https://" match, and hostOfUrl
+  // trims trailing markers, so nothing inside the URL (userinfo) is split.
+  for (const match of deobfuscated.matchAll(URL_RE)) {
     const host = hostOfUrl(match[0]);
     if (host) hosts.add(host);
   }
+  const clean = edgeStripped(deobfuscated);
   for (const match of clean.matchAll(BARE_DOMAIN_RE)) {
     const host = canonicalHost(match[1]);
     if (!host) continue;
@@ -156,16 +174,6 @@ export function editDistance(a: string, b: string, max = 3): number {
   return rows[a.length][b.length];
 }
 
-const SECOND_LEVEL = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac']);
-
-/** Approximate registrable domain ("a.b.example.co.uk" -> "example.co.uk"). No PSL, by design. */
-export function registrableDomain(host: string): string {
-  const labels = host.split('.');
-  if (labels.length <= 2) return host;
-  const take = labels[labels.length - 1].length === 2 && SECOND_LEVEL.has(labels[labels.length - 2]) ? 3 : 2;
-  return labels.slice(-take).join('.');
-}
-
 export const isOfficialHost = (host: string): boolean => OFFICIAL_DOMAINS.some((d) => domainMatches(host, d));
 
 /**
@@ -245,7 +253,7 @@ const INVITE_RE = new RegExp(
  * forms. Codes keep their case.
  */
 export function extractInvites(text: string): InviteRef[] {
-  const clean = deobfuscate(text);
+  const clean = edgeStripped(deobfuscate(text));
   const out = new Map<string, InviteRef>();
   for (const m of clean.matchAll(INVITE_RE)) {
     const g = m.groups ?? {};
@@ -280,34 +288,53 @@ function domainsInLinkText(text: string): string[] {
   return out;
 }
 
-/** Same site for masked-link purposes: equal, nested subdomains, or same registrable domain. */
-function sameSite(a: string, b: string): boolean {
-  return domainMatches(a, b) || domainMatches(b, a) || registrableDomain(a) === registrableDomain(b);
-}
-
 export interface MaskedLinkMismatch {
   shown: string;
   target: string;
+  /**
+   * The target is an internationalised (punycode) host that only looks like
+   * the shown domain once lookalike letters are folded, e.g. "аmazon.com"
+   * with a Cyrillic "а". Always a mismatch, and always suspicious.
+   */
+  idnLookalike?: boolean;
 }
 
+const isPunycode = (host: string): boolean => host.split('.').some((label) => label.startsWith('xn--'));
+
 /**
- * A markdown link whose visible text shows a domain other than the one it
- * opens, e.g. [steamcommunity.com/gift](https://steamcornmunity.ru). Both
- * sides are compared after lookalike folding. This is a more careful version
- * of YAGPDB's masked-link regex, which flagged any domain-looking link text.
+ * Every markdown link whose visible text shows a domain other than the one
+ * it opens, e.g. [steamcommunity.com/gift](https://steamcornmunity.ru): one
+ * entry per (shown domain, target) pair, across all links in the text. The
+ * shown text is compared after lookalike folding; domains of the same owner
+ * (youtube.com and youtu.be, amazon.de and amzn.to) match (see domains.ts).
+ * A punycode target is never folded into a match: "[amazon.com](аmazon.com)"
+ * with a Cyrillic "а" is a mismatch. This is a more careful version of
+ * YAGPDB's masked-link regex, which flagged any domain-looking link text.
  */
-export function findMaskedLinkMismatch(text: string): MaskedLinkMismatch | null {
+export function findMaskedLinkMismatches(text: string): MaskedLinkMismatch[] {
   const clean = stripInvisible(text);
+  const out: MaskedLinkMismatch[] = [];
   for (const m of clean.matchAll(MASKED_RE)) {
     const shownDomains = domainsInLinkText(m[1]);
     if (shownDomains.length === 0) continue;
     const targetHost = hostOfUrl(m[2]);
     if (!targetHost) continue;
-    const target = foldConfusables(domainToUnicode(targetHost)).replace(/^www\./, '');
+    const target = targetHost.replace(/^www\./, '');
+    const idn = isPunycode(target);
+    const targetVisual = foldConfusables(domainToUnicode(target));
     for (const shown of shownDomains) {
       const shownVisual = foldConfusables(domainToUnicode(shown));
-      if (!sameSite(shownVisual, target)) return { shown, target: targetHost };
+      if (idn) {
+        // Only the exact same IDN written in the text is a match.
+        if (shown === target) continue;
+        out.push({ shown, target: targetHost, idnLookalike: sameSite(shownVisual, targetVisual) });
+      } else if (!sameSite(shownVisual, target)) out.push({ shown, target: targetHost });
     }
   }
-  return null;
+  return out;
+}
+
+/** The first mismatch, or null. */
+export function findMaskedLinkMismatch(text: string): MaskedLinkMismatch | null {
+  return findMaskedLinkMismatches(text)[0] ?? null;
 }

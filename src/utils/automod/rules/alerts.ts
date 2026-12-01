@@ -59,6 +59,9 @@ export function createRuleIncident(data: Omit<RuleIncident, 'id' | 'createdAt'>)
   return incident;
 }
 
+/** Look at an open incident without taking it (for a confirm step). */
+export const peekRuleIncident = (id: string): RuleIncident | undefined => incidents.get(id);
+
 /** Take an incident for handling (a second click gets nothing). */
 export function claimRuleIncident(id: string): RuleIncident | undefined {
   const incident = incidents.get(id);
