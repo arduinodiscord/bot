@@ -22,7 +22,7 @@ This bot replaces YAGPDB's moderation and automod and the old Modmail bot on the
 
 **Learning mode.** The bot starts out knowing no scam images, so for the first weeks it posts alerts for anything slightly suspicious, many of them harmless. Expect noise. Every Scam, Spam or Not spam click teaches it, and it goes quiet once enough scam images are confirmed.
 
-**Text rules** (replacing YAGPDB automod). Moderators are exempt.
+**Text rules** (replacing YAGPDB automod). Moderators are exempt. Helpers are exempt too, except for phishing links and sites on the denylist.
 
 | Rule | What it catches | What the bot does |
 | --- | --- | --- |
@@ -104,8 +104,8 @@ Members DM the bot and confirm with **Send to staff**. Each ticket is a thread i
 
 | Role | Who | Can |
 | --- | --- | --- |
-| Helper | Roles in `roles.helperRoleIds` | Request more info; skip the flooding and cross-posting checks |
-| Moderator | Roles in `roles.moderatorRoleIds`, or Manage Messages | Fully exempt from automod. Modmail needs a moderator role or Timeout Members. |
+| Helper | Roles in `roles.helperRoleIds` | Request more info. Exempt from most text checks (not phishing links); images are still checked. |
+| Moderator | Roles in `roles.moderatorRoleIds`, or Manage Messages | Fully exempt from automod. Can use modmail (so can anyone with Timeout Members). |
 | Manager | Roles in `roles.managerRoleIds`, or Manage Server | Change settings with `/settings` |
 
 `/settings view`, `get`, `set`, `reset` and `history` show and change settings. Every change is posted to the action log. Role settings need Manage Server. `/automod status` shows which text rules are on; `/automod filter` edits the banned-word list, website denylist and allowed invites (Manage Server).
