@@ -45,6 +45,11 @@ services:
     build: ./docker/postgres
     image: arduino-bot-db:18
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '5'
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-arduino}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-arduino}

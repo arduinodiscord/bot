@@ -120,3 +120,7 @@ local/
 HANDOFF.md
 docs/superpowers/
 .claude/
+
+# Env files and backups of them (e.g. .env.pre-settings) hold the bot token.
+.env.*
+!.env.example
