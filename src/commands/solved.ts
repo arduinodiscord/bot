@@ -61,7 +61,7 @@ export class SolvedCommand extends Command {
       .setTitle('✅ Marked solved')
       .setDescription(
         helper
-          ? `Thanks to <@${helper.id}> for helping. Closing this post.`
+          ? `Thanks to <@${helper.id}> for the help. Closing this post.`
           : 'Closing this post.'
       );
 
@@ -80,7 +80,7 @@ export class SolvedCommand extends Command {
 
       embed.setDescription(
         helper
-          ? `Marked solved by <@${interaction.user.id}>. Thanks to <@${helper.id}> for helping. Closing this post.`
+          ? `Marked solved by <@${interaction.user.id}>. Thanks to <@${helper.id}> for the help. Closing this post.`
           : `Marked solved by <@${interaction.user.id}>. Closing this post.`
       );
       await channel

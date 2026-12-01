@@ -69,7 +69,7 @@ export class OpenPostsCommand extends Command {
     const wait = exempt ? 0 : cooldown.remaining(interaction.user.id);
     if (wait > 0)
       return interaction.reply({
-        content: `Please wait ${Math.ceil(wait / 1000)}s before using this again.`,
+        content: `Wait ${Math.ceil(wait / 1000)}s before using this again.`,
         flags: MessageFlags.Ephemeral,
       });
     if (!exempt) cooldown.record(interaction.user.id);

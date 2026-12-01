@@ -88,7 +88,7 @@ export class MessageLinkEmbedListener extends Listener {
           name: `${linked.author.tag} said:`,
           iconURL: linked.author.displayAvatarURL(),
         })
-        .setDescription(linked.content || '*[no text content]*')
+        .setDescription(linked.content || '*(no text)*')
         .setFooter({
           text: `Quoted by ${message.author.tag}. Open the link for full context.`,
         })
