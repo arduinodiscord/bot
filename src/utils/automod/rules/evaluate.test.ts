@@ -104,7 +104,14 @@ test('foreign invites are spam; home invites, vanity and allowed codes are not',
   assert.equal(await ruleOf('join discord.gg/homeCode'), null);
   assert.equal(await ruleOf('join discord.gg/resolvesHome'), null);
   assert.equal(await ruleOf('join discord.gg/dead'), 'spam:invites');
-  assert.equal(await ruleOf('join discord.gg/flaky'), 'spam:invites');
+  // A transient lookup failure only alerts.
+  const flaky = await evaluateMessage('join discord.gg/flaky', opts());
+  assert.equal(flaky?.trigger, 'invites');
+  assert.equal(flaky?.alertOnly, true);
+  // ...but a confirmed foreign invite in the same message wins.
+  const both = await evaluateMessage('discord.gg/flaky discord.gg/foreign2', opts());
+  assert.ok(!both?.alertOnly);
+  assert.match(both!.detail, /foreign2/);
   await addFilters('invite-allow', ['https://discord.gg/partner'], 'mod');
   assert.equal(await ruleOf('join discord.gg/partner'), null);
   assert.equal(await ruleOf('dsc.gg/whatever'), 'spam:invites');

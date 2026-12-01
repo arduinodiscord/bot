@@ -102,6 +102,12 @@ export function checkHosts(hosts: string[]): RuleHit | null {
   return null;
 }
 
+/** An invite hit; one Discord couldn't resolve right now only alerts. */
+const inviteHit = (trigger: 'invites' | 'joinName', detail: string, unresolved: boolean): RuleHit =>
+  unresolved
+    ? { rule: 'spam', trigger, detail: `${detail}: Discord could not be asked who owns it (alert only)`, alertOnly: true }
+    : { rule: 'spam', trigger, detail };
+
 /**
  * Whether a masked link is the dangerous kind: it opens a lookalike, listed
  * or denylisted site (or an IDN dressed up as the shown domain), or its text shows a lookalike or an official
@@ -157,7 +163,7 @@ export async function evaluateMessage(content: string, options: EvaluateOptions 
     const invites = extractInvites(content);
     if (invites.length > 0) {
       const foreign = await findForeignInvite(invites, options.inviteContext());
-      if (foreign) return { rule: 'spam', trigger: 'invites', detail: `Invite \`${foreign.code}\` (${foreign.kind})` };
+      if (foreign) return inviteHit('invites', `Invite \`${foreign.ref.code}\` (${foreign.ref.kind})`, foreign.unresolved);
     }
   }
   if (duplicate) {
@@ -214,7 +220,7 @@ export async function evaluateMemberNames(names: Array<string | null | undefined
     const invites = extractInvites(name);
     if (invites.length === 0) continue;
     const foreign = await findForeignInvite(invites, inviteContext());
-    if (foreign) return { rule: 'spam', trigger: 'joinName', detail: `Name contains invite \`${foreign.code}\`` };
+    if (foreign) return inviteHit('joinName', `Name contains invite \`${foreign.ref.code}\``, foreign.unresolved);
   }
   return null;
 }
