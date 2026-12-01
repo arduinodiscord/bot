@@ -38,7 +38,7 @@ Co-Authored-By: Claude <noreply@anthropic.com>
 
 **Entry point:** `src/index.ts` — creates the `SapphireClient` and calls `client.login()`. Intents: Guilds, GuildMessages, GuildMembers, GuildInvites, MessageContent, AutoModerationExecution, DirectMessages (privileged: Message Content, Server Members; no Presence). Partials: GuildMember, User, Message, Channel. The message cache is capped at 200/channel and swept so nothing outlives 24h (PRIVACY.md promise; the message log depends on it).
 
-**Configuration:** `src/utils/config.ts`; every feature self-disables until configured, only `BOT_TOKEN` is required. Non-secret settings are moving to a live-updatable settings store.
+**Configuration:** secrets (`BOT_TOKEN`, `DATABASE_URL`) come from the environment (`src/utils/env.ts`); every other setting lives in the database-backed settings store (`src/utils/settings/registry.ts` defines them, `src/utils/config.ts` exposes getters read at use time). Managers change them live with `/settings menu` (UI in `src/utils/settingsPanel.ts`) or `/settings set`; operators with `npm run settings`. Every feature self-disables until configured. A new setting needs an entry in the registry (with `max` for numbers) and a getter.
 
 **Database:** Postgres via Prisma 7 with the `@prisma/adapter-pg` driver adapter; `src/utils/db.ts` exports a Prisma client (or `null` when `DATABASE_URL` is unset). Compose runs Postgres 18 with Percona pg_tde (`docker/postgres/`): tables, indexes and WAL are encrypted at rest, the key lives in the `pgkeys` volume, and column statistics are disabled so no data samples reach the unencrypted catalogs (`src/utils/dbEncryption.ts`, checked and logged at startup). Never leave an unencrypted dump on disk: backups go through `openssl` (RELEASING.md). Modmail and the settings store require the database. Schema: `prisma/schema.prisma`. Retention sweep: `src/utils/retention.ts`.
 
@@ -72,7 +72,7 @@ The whole pipeline is triggered in `src/listeners/messageCreate.ts`. The three d
 
 **Tags** (`src/utils/tags.ts`): A `Record<string, Tag>` map. Each entry has optional `embeds`, `components`, `content` (string or `(user?) => string`), `botCommandsOnly`, and `suggest` (a `{ pattern: RegExp, prompt: string }` for keyword auto-suggestion). To add a tag: add it to `tags.ts` and add a choice in `src/commands/tag.ts`.
 
-**Help-channel workflow:** Configured via `HELP_CHANNEL_IDS` (forum or text channels). New help threads get a "Mark Solved" button (`src/listeners/threadCreate.ts`), auto-needinfo if thin (`src/utils/helpPosts.ts`), and are tracked by the stale-post sweep (`src/utils/staleHelpSweep.ts`). The `/solved` command and `solvedButton` interaction handler prefix the thread title with a checkmark and archive it (no forum tags are applied).
+**Help-channel workflow:** Configured via `help.channelIds` (forum or text channels). New help threads get a "Mark Solved" button (`src/listeners/threadCreate.ts`), auto-needinfo if thin (`src/utils/helpPosts.ts`), and are tracked by the stale-post sweep (`src/utils/staleHelpSweep.ts`). The `/solved` command and `solvedButton` interaction handler prefix the thread title with a checkmark and archive it (no forum tags are applied).
 
 ## Access levels
 
@@ -80,7 +80,7 @@ Role based, in `src/utils/roles.ts` (`levelOf`, `isHelper`/`isModerator`/...; in
 
 ## Helper-assist suite
 
-- Keyword → tag auto-suggest (`src/listeners/tagSuggest.ts`, triggers co-located as `suggest` in `tags.ts`), unformatted-code nudge, opt-in "just ask" nudge; staff and `SUGGEST_IMMUNE_ROLE_IDS` holders exempt, per-user cooldown, `SUGGEST_IGNORE_CHANNEL_IDS`.
+- Keyword → tag auto-suggest (`src/listeners/tagSuggest.ts`, triggers co-located as `suggest` in `tags.ts`), unformatted-code nudge, opt-in "just ask" nudge; Trusted members and up exempt (`isTrusted`), per-user cooldown, `suggest.ignoreChannelIds`.
 - "Request more info" message context-menu (`src/commands/requestInfo.ts`).
 - Solve workflow (`/solved`, Mark Solved button, shared `src/utils/solveThread.ts`), auto-needinfo on thin posts, stale-post nudge/auto-archive (`staleHelpSweep.ts`, 72h/168h), `/openposts`. Help channels may be forum or text channels.
 - Help assistants (`src/utils/helpAssist/`, settings `help.decoder.*`, `help.similar.*`, `help.imageTips.*`): error decoder table (`errorDecoder.ts`, pure, add entries only when sure), "Explain error" context menu (`src/commands/explainError.ts`), similar solved posts (`similarPosts.ts` TF-IDF, `similarIndex.ts` in-memory index of archived solved threads, refreshed at most every 30 min), image tips (`imageCheck.ts` blur metric + error-screenshot OCR). Only for the asker in help threads, never Trusted and up, once per thread (in-memory `ThreadMemo` in `assist.ts`). The opening post's results fold into the Mark Solved message (`threadCreate.ts`); later asker messages go through `src/listeners/helpAssist.ts`. `tagSuggest` stays quiet when the decoder covers a message.

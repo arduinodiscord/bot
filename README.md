@@ -69,8 +69,10 @@ configured.
 Everything else is a **setting** stored in the database and changed while the
 bot runs, no restart needed:
 
-- **In Discord:** community managers use `/settings` (`view`, `get`, `set`,
-  `reset`, `history`). Every change is logged to the mod-action log.
+- **In Discord:** community managers use `/settings menu` to browse sections
+  and change settings with pickers, buttons and forms (no setting names
+  needed), or `/settings view|get|set|reset|history` by name. Every change is
+  logged to the action log.
 - **On the server:** `docker compose exec bot npm run settings -- list` (also
   `get`, `set`, `unset`, `history`, `import-env`). A few settings can only be
   changed here.
@@ -105,7 +107,7 @@ members; helpers post it as a reply).
 
 | Command | Default permission | Description |
 |---|---|---|
-| `/warn user reason` | Moderator | Warn a member: records it, DMs them and logs it (auto-timeout at `WARN_TIMEOUT_THRESHOLD`) |
+| `/warn user reason` | Moderator | Warn a member: records it, DMs them and logs it (auto-timeout at `moderation.warnTimeoutThreshold`) |
 | `/warnings user` | Moderator | Show a user's warnings and moderation history (needs the database) |
 | `/delwarn id [reason]` | Moderator | Revoke a warning by its ID (shown in `/warnings`) |
 | `/modnote add/list/remove` | Moderator | Quiet notes about a member for other moderators; not a warning, the member isn't told. Shown in `/warnings` |
@@ -181,7 +183,7 @@ one user inside a short window** (`AUTOMOD_FLOOD_*`, defaults: 5 messages ≤ 25
 chars in 15 s) lands a **Message flooding** alert in the same mod-log console as
 the image automod, with the same Confirm / Timeout / Ban / Delete / Not-spam
 buttons. By default it only alerts (flooding is usually a habit, not an attack);
-set `AUTOMOD_FLOOD_AUTO_TIMEOUT=true` to also time the user out automatically.
+set `automod.flood.autoTimeout` (on) to also time the user out automatically.
 Members with *Manage Messages* (or a configured immune role) are never flagged.
 
 ---
@@ -208,7 +210,8 @@ Short greetings and reactions (below `MIN_CHARS`) are ignored.
 ## 🚫 Automod text rules
 
 A port of the server's YAGPDB AutoMod setup (`src/utils/automod/rules/`). Needs
-`MOD_LOG_CHANNEL_ID`; staff and immune roles are exempt. Edited and forwarded
+`logs.modChannelId`. Moderators are exempt; helpers are exempt except for
+dangerous links. Edited and forwarded
 messages are checked too.
 
 - **Spam** (one composite rule): phishing and Discord/Steam lookalike links
@@ -287,33 +290,32 @@ the most questions:
   (AVRDUDE, missing-library, ESP upload, level shifters, power, pull-ups, 9V,
   HID, debounce…), the bot offers the matching tag via a single button, so
   askers self-serve before a helper repeats a canned answer. Each trigger lives
-  next to its tag in `tags.ts`. Per-user cooldown; toggle with `TAG_SUGGEST_ENABLED`.
-  **Staff and members holding a recognised role** (`SUGGEST_IMMUNE_ROLE_IDS`:
-  helpers, Trusted, Knowledgeable…) are never shown suggestions.
+  next to its tag in `tags.ts`. Per-user cooldown; toggle with `suggest.tagEnabled`.
+  **Trusted members and up** (Trusted, Knowledgeable, helpers, moderators,
+  managers; see the `roles.*` settings) are never shown suggestions.
 - **Unformatted-code nudge** — detects code pasted as plain text and offers the
-  `codeblock` tag, the single most-repeated ask. Toggle `CODE_FORMAT_SUGGEST_ENABLED`.
+  `codeblock` tag, the single most-repeated ask. Toggle `suggest.codeFormatEnabled`.
   Subject to the same role exemption as keyword suggestions.
 - **"Just ask" nudge** — replies to low-effort pings ("can I ask?", "anyone
-  here?") with the `ask` tag. Conservative patterns; off by default, enable with `ASK_SUGGEST_ENABLED=true`.
+  here?") with the `ask` tag. Conservative patterns; off by default, turn on `suggest.askEnabled`.
   Subject to the same role exemption as keyword suggestions.
-- **Suggestion ignore list** — set `SUGGEST_IGNORE_CHANNEL_IDS` to suppress all
+- **Suggestion ignore list** — set `suggest.ignoreChannelIds` to suppress all
   three suggestions in specific channels (e.g. staff channels). Listing a forum
   channel's ID silences all its threads.
 - **"Request more info" context-menu** — right-click any message → *Request more
-  info* to post the `needinfo` checklist to the asker in one click. Helpers
-  (`REQUEST_INFO_ROLE_IDS`) and staff only.
+  info* to post the `needinfo` checklist to the asker in one click. Trusted
+  members and up.
 - **Auto-needinfo on thin posts** — when a new help thread lacks substance (no
   code, image, URL, or inline code, and the post title + body together are under
-  `HELP_NEEDINFO_MIN_CHARS` characters), the bot sends a concise checklist and the
-  Mark Solved button in a single message. **Off by default** (`HELP_AUTO_NEEDINFO=true`
-  to enable). The full `/tag needinfo` checklist used by helpers is unaffected.
+  `help.needinfoMinChars` characters), the bot sends a concise checklist and the
+  Mark Solved button in a single message. **Off by default** (turn on `help.autoNeedinfo`). The full `/tag needinfo` checklist used by helpers is unaffected.
 - **Solve workflow** — a **Mark Solved** button on new help threads (set
-  `HELP_CHANNEL_IDS`) plus `/solved [helper:@user]`, which closes the post and
+  `help.channelIds`) plus `/solved [helper:@user]`, which closes the post and
   credits whoever helped.
 - **Stale-post nudge & auto-archive** — abandoned help posts get a "still need
   help?" nudge after a few days, then auto-archive only if no one replies for a
   while longer (defaults 3 then 7 days — helpers often take a while; tune with
-  `HELP_STALE_NUDGE_HOURS` / `HELP_STALE_ARCHIVE_HOURS`).
+  `help.staleNudgeHours` / `help.staleArchiveHours`).
 - **`/openposts`** — an ephemeral digest of open help posts, oldest-waiting
   first, so helpers can pick up whatever's been waiting longest.
 - **Error decoder** — a curated table of common errors (avrdude sync, sketch too
@@ -340,7 +342,7 @@ the most questions:
 > the bot's Mark Solved message where they can.
 
 > **Help channels can be forum *or* text channels.** List both kinds in
-> `HELP_CHANNEL_IDS` — forum posts and threads opened inside text help channels
+> `help.channelIds` — forum posts and threads opened inside text help channels
 > get the same Mark-Solved / needinfo / stale-sweep / `/openposts` treatment.
 > The keyword/code/ask suggestions and *Request more info* work server-wide
 > regardless of channel type (subject to role exemptions and ignore lists).

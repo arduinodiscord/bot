@@ -46,25 +46,24 @@ Step-by-step deployment on a Dockge server.
 
 Enable Developer Mode: **User Settings → Advanced → Developer Mode**. You can then right-click any server, channel, role, or message to **Copy ID**.
 
-Gather the IDs you need for the features you want to use:
+You don't put these IDs in a file. After the bot is running (section 5), a
+manager sets them in Discord with **`/settings menu`**: pick a section, pick a
+setting, and choose the channel or role from a picker. The table says where
+each one goes.
 
-| What to copy | Used for |
+| What | Setting (section in `/settings menu`) |
 |---|---|
-| Server (guild) ID | `SERVER_ID` |
-| Bot commands channel | `BOT_COMMANDS_CHANNEL_ID` |
-| Mod-log channel | `MOD_LOG_CHANNEL_ID` (enables automod console) |
-| Help channel(s) | `HELP_CHANNEL_IDS` (comma-separated; forum or text) |
-| Join/leave log channel | `JOIN_LEAVE_LOG_CHANNEL_ID` |
-| Announcement channels | `CROSSPOST_CHANNEL_IDS` (comma-separated) |
-| Crosspost log channel | `CROSSPOST_LOG_CHANNEL_ID` |
-| Role-select message | `ROLE_SELECT_MESSAGE_ID` |
-| Events role | `EVENT_NOTIFS_ROLE_ID` |
-| Server-updates role | `SERVER_UPDATE_NOTIFS_ROLE_ID` |
-| Mod / immune roles | `AUTOMOD_IMMUNE_ROLE_IDS` (comma-separated) |
+| Server (guild) ID | `core.serverId` (CLI only, see 6b; defaults to the Arduino server) |
+| Bot commands channel | `core.botCommandsChannelId` (Server and log channels) |
+| Mod log channel (automod alerts) | `logs.modChannelId`. **Required for any automod**: without it, spam detection is off |
+| Mod-action, message, member, join/leave logs | `logs.*` (Server and log channels) |
+| Help channel(s) | `help.channelIds` (Help channels and suggestions) |
+| Modmail channel and log | `modmail.channelId`, `modmail.logChannelId` (Modmail) |
+| Trusted, Knowledgeable, Helper, Moderator, Manager roles | `roles.*` (Roles). Set these first, see 6b |
+| Announcement channels to auto-publish | `crosspost.channelIds` (Server tools) |
+| Role-select message and roles | `roleSelect.*` (Server tools) |
 
-You only need the IDs for features you intend to use. Features self-disable when their ID is left blank.
-
-Newer features (mod-action log, message log, member log, modmail) also take a channel ID each; [`.env.example`](.env.example) lists the current variables. Configuration is moving to a live-updatable settings store, and its setup details will follow with it.
+Every feature stays off until its channel is set.
 
 ### Staff channels
 
@@ -83,15 +82,17 @@ Modmail needs the database (Postgres). Modmail is for moderators (see Roles belo
 
 ### Test server
 
-To try everything in a throwaway server, invite a dev copy of the bot with **Administrator**, put its `BOT_TOKEN` and the test server's `SERVER_ID` in `.env`, and run:
+To try everything in a throwaway server, invite a dev copy of the bot with **Administrator**, put its `BOT_TOKEN` and a `DATABASE_URL` in `.env`, run `npm run build`, and run:
 
 ```bash
-node scripts/setup-test-server.mjs
+node scripts/setup-test-server.mjs --server <test server id>
 ```
 
-It creates a `bot-test` category with the log, modmail, bot-commands and help (forum) channels (staff ones hidden from `@everyone`) and writes their IDs into `.env`. It is safe to re-run (channels are reused by name) and refuses to run against the Arduino server.
+It creates a `bot-test` category with the log, modmail, bot-commands and help (forum) channels (staff ones hidden from `@everyone`) and stores their IDs as settings. It is safe to re-run (channels are reused by name) and refuses to run against the Arduino server.
 
-> **Arduino deployment:** set `SERVER_ID`, `BOT_COMMANDS_CHANNEL_ID` and `MOD_LOG_CHANNEL_ID` explicitly in `.env`. `SERVER_ID` and `BOT_COMMANDS_CHANNEL_ID` default to the official Arduino server, but if `SERVER_ID` doesn't match the guild the bot is in, automod, tags, suggestions and help features silently do nothing. Without `MOD_LOG_CHANNEL_ID`, all spam detection is off.
+> **Arduino deployment:** `core.serverId` defaults to the official Arduino
+> server. If it doesn't match the server the bot is in, almost everything
+> silently does nothing; the startup log says so (`Startup check:`).
 
 ---
 
@@ -116,21 +117,22 @@ Production runs a **release tag** (`vX.Y.Z`, tagged on `main`). A staging/test d
 
 ## 4. Create your `.env` file
 
+`.env` holds secrets only. Everything else is a setting (section 6b).
+
 ```bash
 cp .env.example .env
 nano .env                    # or use your editor of choice
 ```
 
-Fill in at minimum:
+Fill in:
 
 ```dotenv
 BOT_TOKEN=your_token_here
-SERVER_ID=...
-BOT_COMMANDS_CHANNEL_ID=...
-MOD_LOG_CHANNEL_ID=...
+POSTGRES_PASSWORD=a-long-random-password   # URL-safe characters only
 ```
 
-Then add the IDs and enable the features you want (see section 2 and the full reference below).
+Leave `DATABASE_URL` unset with docker-compose (it is built from the
+`POSTGRES_*` values).
 
 ---
 
@@ -171,13 +173,13 @@ Automod: learning mode ACTIVE (...)
 The **startup check** verifies the configuration against the live server and logs every problem it finds. The bot keeps running either way, so read it:
 
 - `Startup check: OK (...)` — the guild, configured channels and permissions all line up.
-- `Startup check: bot is not in SERVER_ID=...` (error) — wrong `SERVER_ID`; the log lists the guilds the bot *is* in. Nearly every feature is inert until fixed.
+- `Startup check: bot is not in core.serverId=...` (error) — wrong `core.serverId` (set it with the settings CLI); the log lists the guilds the bot *is* in. Nearly every feature is inert until fixed.
 - `Startup check: <VAR> <id> not found in <guild>` — a configured channel ID is wrong or the bot can't see it.
 - `Startup check: <VAR> #channel: missing ...` / `help channel #...: missing ...` — the bot lacks a channel permission there.
 - `Startup check: automod guild permissions missing: ...` — Manage Messages / Moderate Members / Ban Members / Kick Members / Manage Server not granted.
 - `Startup check: missing ViewAuditLog: ...` — the bot can't read the audit log, so bans, kicks and timeouts done with Discord's own tools are not recorded.
 - `Startup check: bot's highest role (...) is at the bottom of the role list` — move the bot's role up so it can time out/kick/ban.
-- `Automod: MOD_LOG_CHANNEL_ID is not set — ALL spam detection is disabled` — set it.
+- `Automod: logs.modChannelId is not set — ALL spam detection is disabled` — set it in `/settings menu`.
 - `Modmail: ...` — modmail logs whether it is enabled (it needs its channel **and** the database) and any missing permission in the modmail and modmail-log channels.
 
 The mod-action, message and member log channels are checked the same way when set.
@@ -206,9 +208,9 @@ Type `/` in your server — the bot's commands should appear:
 | **Explain error** (message context menu: right-click a message → **Apps**) | everyone | Explains recognised Arduino/ESP errors in the message. Private for members; helpers and up post it as a reply |
 
 **Automod console active?**
-Confirm `MOD_LOG_CHANNEL_ID` is set (the bot logs a startup warning if it isn't). Post a test image in two different channels quickly — you should see an alert appear in the mod-log channel within seconds.
+Confirm `logs.modChannelId` is set in `/settings menu` (the bot logs a startup warning if it isn't). Post a test image in two different channels quickly — you should see an alert appear in the mod-log channel within seconds.
 
-> ⚠️ Test with a **non-moderator account**: anyone with Manage Messages (or a role in `AUTOMOD_IMMUNE_ROLE_IDS`) is exempt from all automod inspection, so images posted by staff never trigger alerts.
+> ⚠️ Test with a **member account**: moderators and managers are exempt from all automod checks, and helpers from the text checks (their images are still checked).
 
 While the blocklist corpus is still small, **learning mode** is active (see below): any image with at least one suspicion signal — scam keywords read from the image, a link, a burst, a new account — is posted to the mod log so moderators can train the filter with the Confirm/Not-spam buttons.
 
@@ -221,7 +223,7 @@ How image alerts behave:
 - **Not spam** on an image that was confirmed as a scam also takes back the scam words that confirmation taught. Review learned words with `/automod keywords list`.
 
 **Help-channel features active?**
-Open a new thread in a configured help channel. You should see a "Mark Solved" button appear. If you set `HELP_AUTO_NEEDINFO=true` (off by default), a short post with no code/image also gets the needinfo checklist automatically.
+Open a new thread in a configured help channel. You should see a "Mark Solved" button appear. If you turned on `help.autoNeedinfo` (off by default), a short post with no code/image also gets the needinfo checklist automatically.
 
 **Tag suggestions active?**
 Post a message containing `avrdude` or `stk500` in any channel — the bot should reply with a suggestion button.
@@ -381,136 +383,16 @@ Keep a copy of that key in the password manager as well. Never leave an unencryp
 
 ---
 
-## Environment variable reference
+## Legacy environment variables
 
-All variables are optional except `BOT_TOKEN`. Leaving a variable blank uses the default shown.
+Older releases read settings from `.env`. This release only reads `BOT_TOKEN`,
+`DATABASE_URL`, the `POSTGRES_*` values and the build stamps (`GIT_SHA`,
+`BUILD_DATE`). The old names (`SERVER_ID`, `MOD_LOG_CHANNEL_ID`,
+`HELP_CHANNEL_IDS`, `AUTOMOD_*`, ...) are only understood by
+`npm run settings -- import-env`, which copies them into the settings once.
+The bot warns at startup if any are still set. To see every setting, its
+default and description: `/settings view` or `npm run settings -- list`.
 
-> This reference predates the moderation, log, join-raid, automod-rule and modmail settings; [`.env.example`](.env.example) lists every current variable. Non-secret settings are moving to a live-updatable settings store.
-
-### Core
-
-| Variable | Default | Description |
-|---|---|---|
-| `BOT_TOKEN` | — | **Required.** Your bot token |
-| `SERVER_ID` | `420594746990526466` | Your server's ID — set explicitly (see section 2) |
-| `BOT_COMMANDS_CHANNEL_ID` | `451158319361556491` | Channel where bot-command-only tags are allowed |
-| `DATABASE_URL` | auto-set by compose | Set automatically by docker-compose; do not override |
-| `GIT_SHA` | `unknown` | Build-time only (compose build arg): commit baked into the image and logged at startup. See [RELEASING.md](RELEASING.md) |
-| `BUILD_DATE` | `unknown` | Build-time only: build timestamp, logged at startup |
-
-### Automod console
-
-| Variable | Default | Description |
-|---|---|---|
-| `MOD_LOG_CHANNEL_ID` | *(disabled)* | Channel where automod alerts appear; **required to enable automod** |
-
-### Image-spam automod
-
-| Variable | Default | Description |
-|---|---|---|
-| `AUTOMOD_BURST_THRESHOLD` | `3` | Image messages from one user within the window to flag a burst |
-| `AUTOMOD_BURST_WINDOW_MS` | `60000` | Window for burst counting (ms) |
-| `AUTOMOD_NEW_MEMBER_BURST_THRESHOLD` | `2` | Stricter burst threshold for recently-joined members |
-| `AUTOMOD_NEW_MEMBER_WINDOW_MS` | `259200000` | How long a member counts as "new" (72h) |
-| `AUTOMOD_FANOUT_CHANNELS` | `2` | Distinct channels the same image must appear in to flag fan-out |
-| `AUTOMOD_FANOUT_WINDOW_MS` | `120000` | Window for fan-out detection (ms) |
-| `AUTOMOD_PHASH_THRESHOLD` | `6` | Max Hamming distance (of 64) for two images to count as the same |
-| `AUTOMOD_PHASH_MAX_CONCURRENCY` | `3` | Max simultaneous pHash fetch/decode jobs (raid backpressure) |
-| `AUTOMOD_CLUSTER_MIN_USERS` | `2` | Distinct accounts posting the same/near-identical image to flag a coordinated raid |
-| `AUTOMOD_CLUSTER_WINDOW_MS` | `120000` | Window for cross-user image clustering (ms) |
-| `AUTOMOD_SCORE_HIGH` | `50` | Confidence (0-100) at or above which the bot auto-deletes and times out |
-| `AUTOMOD_SCORE_MEDIUM` | `30` | Confidence at or above which an alert is posted (no auto-action) |
-| `AUTOMOD_SCORE_LOW` | `15` | Confidence at or above which a hit counts as low-confidence (posted only with `AUTOMOD_LOG_LOW_CONFIDENCE`) |
-| `AUTOMOD_TIMEOUT_MS` | `3600000` | Duration of auto-applied or console timeouts (1h) |
-| `AUTOMOD_ALERT_COOLDOWN_MS` | `30000` | Minimum gap between alerts for the same user |
-| `AUTOMOD_IMMUNE_ROLE_IDS` | *(none)* | Comma-separated role IDs that are never inspected |
-| `AUTOMOD_LEARNING_MODE` | `auto` | Ramp-up mode: while active, every image with any nonzero suspicion signal is posted to the mod log (alert-only) so moderators can train the corpus. `auto` retires itself at the corpus target; `on`/`off` force it |
-| `AUTOMOD_LEARNING_CORPUS_TARGET` | `20` | Confirmed blocklist fingerprints at which `auto` learning mode switches to normal confidence gating |
-| `AUTOMOD_LEARNING_CATCH_ALL` | `false` | Set `true` to post **every** image message (even zero-signal ones) while learning mode is active. Guarantees nothing slips past during training, but is a firehose in a busy server |
-| `AUTOMOD_LOG_LOW_CONFIDENCE` | `false` | After learning mode retires, set `true` to keep posting low-confidence hits |
-
-### OCR (scam text in images)
-
-The English Tesseract model ships with the image (`@tesseract.js-data/eng`) and is loaded from disk with no cache; nothing is downloaded at runtime, so OCR works on hosts without outbound access to a CDN.
-
-| Variable | Default | Description |
-|---|---|---|
-| `OCR_ENABLED` | `true` | Set `false` to disable reading text from images |
-| `AUTOMOD_OCR_TIMEOUT_MS` | `5000` | Per-image OCR timeout (ms); on timeout the image is skipped |
-| `AUTOMOD_OCR_MAX_CONCURRENCY` | `2` | Max simultaneous OCR jobs |
-| `AUTOMOD_OCR_IMAGE_WIDTH` | `640` | Width (px) images are fetched at for OCR — larger reads better but is slower |
-| `AUTOMOD_SCAM_KEYWORDS` | *(built-in list)* | Comma-separated keywords that **replace** the built-in seed list |
-
-### Text-flooding automod
-
-| Variable | Default | Description |
-|---|---|---|
-| `AUTOMOD_FLOOD_ENABLED` | `true` | Set `false` to disable |
-| `AUTOMOD_FLOOD_THRESHOLD` | `5` | Short messages in the window to flag flooding |
-| `AUTOMOD_FLOOD_WINDOW_MS` | `15000` | Window for flood counting (ms) |
-| `AUTOMOD_FLOOD_MAX_CHARS` | `25` | A message is "short" at or below this character count |
-| `AUTOMOD_FLOOD_AUTO_TIMEOUT` | `false` | Set `true` to also timeout automatically (default: alert only) |
-
-### Cross-channel question-spam automod
-
-| Variable | Default | Description |
-|---|---|---|
-| `AUTOMOD_CROSSPOST_ENABLED` | `true` | Set `false` to disable |
-| `AUTOMOD_CROSSPOST_CHANNELS` | `2` | Distinct channels for a near-identical message to trigger |
-| `AUTOMOD_CROSSPOST_SPREAD_CHANNELS` | `3` | Distinct channels for new-member spread detection |
-| `AUTOMOD_CROSSPOST_WINDOW_MS` | `120000` | Detection window (ms) |
-| `AUTOMOD_CROSSPOST_MIN_CHARS` | `12` | Messages shorter than this are ignored (greetings, reactions) |
-| `AUTOMOD_CROSSPOST_SIMILARITY_PCT` | `80` | Token-overlap % at which two messages count as the same question |
-| `AUTOMOD_CROSSPOST_AUTO_DELETE` | `false` | Set `true` to auto-delete duplicate copies (keeping the first); default alert-only |
-
-### Helper-assist
-
-| Variable | Default | Description |
-|---|---|---|
-| `HELP_CHANNEL_IDS` | *(disabled)* | Comma-separated forum or text channel IDs — enables solve button, auto-needinfo, stale sweep, and `/openposts` |
-| `HELP_FORUM_CHANNEL_IDS` | *(none)* | Legacy alias for `HELP_CHANNEL_IDS`; still honoured and merged in |
-| `TAG_SUGGEST_ENABLED` | `true` | Keyword → tag auto-suggestion |
-| `CODE_FORMAT_SUGGEST_ENABLED` | `true` | Nudge for unformatted code pastes |
-| `ASK_SUGGEST_ENABLED` | `false` | Nudge for "can I ask?" / "anyone here?" messages |
-| `REQUEST_INFO_ROLE_IDS` | *(none)* | Comma-separated role IDs allowed to use the "Request more info" message command. Staff (Manage Messages) can always use it; unset means staff only. Usually the same helper/Trusted roles as below. |
-| `SUGGEST_IMMUNE_ROLE_IDS` | *(none)* | Comma-separated role IDs whose holders never receive suggestions (Trusted, Knowledgeable, Helper, Moderator, etc.). Self-assignable notification roles should **not** be listed. |
-| `SUGGEST_IGNORE_CHANNEL_IDS` | *(none)* | Comma-separated channel IDs where suggestions are suppressed entirely (e.g. staff channels). Listing a forum channel's ID silences all its threads. |
-| `HELP_AUTO_NEEDINFO` | `false` | Set `true` to auto-post a concise checklist when a new help post is thin. Off by default — enable after observing the Mark Solved rollout. |
-| `HELP_NEEDINFO_MIN_CHARS` | `120` | Combined character count (thread title + post body) below which a post counts as thin. Posts with a code block, inline code, image, or URL are never considered thin. |
-| `HELP_STALE_SWEEP_ENABLED` | `true` | Nudge + auto-archive abandoned help posts |
-| `HELP_STALE_NUDGE_HOURS` | `72` | Hours idle before a "still need help?" nudge (3 days) |
-| `HELP_STALE_ARCHIVE_HOURS` | `168` | Hours after the nudge with no human reply before auto-archiving (7 days) |
-
-Help assistants (settings only, no env var; change with `/settings` or `npm run settings`):
-
-| Setting | Default | Description |
-|---|---|---|
-| `help.decoder.autoEnabled` | `true` | Explain a recognised error the asker posts in a help post, once per error type per post (at most two replies) |
-| `help.decoder.contextMenuEnabled` | `true` | Allow the **Explain error** context menu |
-| `help.similar.enabled` | `true` | List up to 3 similar solved posts in the first bot message of a new help post |
-| `help.similar.lookbackDays` | `90` | How far back solved posts are indexed (max 365) |
-| `help.similar.minScore` | `0.35` | Minimum TF-IDF cosine similarity (0.1-1). At least 2 shared uncommon keywords are always required |
-| `help.imageTips.enabled` | `true` | Tips for tiny error screenshots and unreadable photos, once per post |
-| `help.imageTips.blurThreshold` | `6` | Laplacian variance (measured at 512 px) below which a photo counts as blurry. Lower flags fewer; `0` turns the blur tip off |
-
-The error-screenshot tip uses the automod OCR worker, so it is off when `automod.ocr.enabled` is off.
-The similar-posts index needs `Read Message History` in the help channels (it lists archived threads).
-
-### Server management
-
-| Variable | Default | Description |
-|---|---|---|
-| `JOIN_LEAVE_LOG_CHANNEL_ID` | *(disabled)* | Member join/leave + invite-source logging |
-| `CROSSPOST_CHANNEL_IDS` | *(disabled)* | Comma-separated announcement channels to auto-publish |
-| `CROSSPOST_LOG_CHANNEL_ID` | *(disabled)* | Where auto-crosspost results are logged |
-| `ROLE_SELECT_MESSAGE_ID` | *(disabled)* | Message whose buttons toggle opt-in roles |
-| `EVENT_NOTIFS_ROLE_ID` | *(disabled)* | Role toggled by the "events" button |
-| `SERVER_UPDATE_NOTIFS_ROLE_ID` | *(disabled)* | Role toggled by the "server_updates" button |
-
-### Postgres (docker-compose only)
-
-| Variable | Default | Description |
-|---|---|---|
-| `POSTGRES_USER` | `arduino` | Database user |
-| `POSTGRES_PASSWORD` | `arduino` | Database password — **change this** |
-| `POSTGRES_DB` | `arduino` | Database name |
+The old helper/Trusted role lists (`SUGGEST_IMMUNE_ROLE_IDS`,
+`REQUEST_INFO_ROLE_IDS`, `AUTOMOD_IMMUNE_ROLE_IDS`) import as
+`roles.trustedRoleIds`; move helper roles to `roles.helperRoleIds` afterwards.

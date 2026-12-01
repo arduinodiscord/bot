@@ -37,7 +37,7 @@ export const rulesActive = (): boolean => automodRulesConfig.enabled && Boolean(
 
 /**
  * The member a rule acts on, or null when the rules must not run for this
- * author: moderators (Manage Messages or roles.moderatorRoleIds) are exempt.
+ * author: moderators (moderators (by role, src/utils/roles.ts)) are exempt.
  * Helpers are handled in runRules: only dangerous links apply to them. `undefined` member (couldn't fetch) still runs; deletes work without it.
  */
 async function resolveMember(message: Message<true>): Promise<{ member: GuildMember | null } | null> {
