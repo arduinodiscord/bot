@@ -85,6 +85,10 @@ Role based, in `src/utils/roles.ts` (`levelOf`, `isHelper`/`isModerator`/...; in
 - Solve workflow (`/solved`, Mark Solved button, shared `src/utils/solveThread.ts`), auto-needinfo on thin posts, stale-post nudge/auto-archive (`staleHelpSweep.ts`, 72h/168h), `/openposts`. Help channels may be forum or text channels.
 - Help assistants (`src/utils/helpAssist/`, settings `help.decoder.*`, `help.similar.*`, `help.imageTips.*`): error decoder table (`errorDecoder.ts`, pure, add entries only when sure), "Explain error" context menu (`src/commands/explainError.ts`), similar solved posts (`similarPosts.ts` TF-IDF, `similarIndex.ts` in-memory index of archived solved threads, refreshed at most every 30 min), image tips (`imageCheck.ts` blur metric + error-screenshot OCR). Only for the asker in help threads, never Trusted and up, once per thread (in-memory `ThreadMemo` in `assist.ts`). The opening post's results fold into the Mark Solved message (`threadCreate.ts`); later asker messages go through `src/listeners/helpAssist.ts`. `tagSuggest` stays quiet when the decoder covers a message.
 
+## Calculators
+
+`/calc` (`src/commands/calc.ts`) only maps options; all math lives in pure, unit-tested modules in `src/utils/calc/`. Each returns a `CalcReply` (inputs, bold result lines, details, one-line formula, notes) that `calc/embed.ts` renders; bad input throws `CalcError`, shown ephemerally. Numbers go through `si.ts` `parseQuantity` (SI suffixes, `4k7`-style codes, optional unit). `expression.ts` is a hand-written tokenizer and recursive-descent parser: never use eval/Function/vm, and look names up with `Object.hasOwn`. The command's option text is close to Discord's per-command size limit (about 3.8k of 4k characters): prefer autocomplete over long choice lists.
+
 ## Testing a full setup
 
 `scripts/setup-test-server.mjs` creates every feature's channels in a test server (bot needs Administrator there) and writes their IDs to `.env`. Refuses to run against the Arduino server.

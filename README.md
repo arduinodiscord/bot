@@ -89,6 +89,7 @@ All commands are Discord **slash commands** — type `/` in the server.
 | `/tag name:<tag> [user:@user]` | Post a curated troubleshooting guide, optionally pinging someone |
 | `/solved [helper:@user]` | Mark the current help post solved (and thank a helper); closes the thread |
 | `/openposts` | List open help posts waiting for an answer, oldest first (ephemeral) |
+| `/calc <calculator>` | Electronics and Arduino calculators: `expression`, `ohm`, `resistor decode\|encode`, `led`, `divider`, `rc`, `capcode`, `battery`, `arduino adc\|timer\|baud\|rollover`, `convert`, `awg`, `transistor`, `regulator`. Numbers take SI suffixes (`4.7k`, `100n`, `4k7`). Public by default (`private:true` for only you; 5s cooldown on public replies, helpers exempt) |
 | `/about` | Bot, Node, and version info |
 | `/ping` | Latency & uptime |
 | `/say channel:<#ch> title:… description:…` | **Manager** — send a custom embed (optional `fields` as `Name::Value \| Name::Value`, and `thumbnail`) |
@@ -358,6 +359,7 @@ src/
     ├── automod/             # spam detection (image, flood, crosspost, join raid) + rules/ (text rules)
     ├── moderation/          # moderation commands: actions, escalation, hierarchy, purge, records
     ├── modlog/              # message and member logs
+    ├── calc/                # /calc math: safe expression parser, circuits, color codes, AVR timers (pure, unit-tested)
     ├── modmail/             # modmail service, DM flow, transcripts, snippets, blocks, hooks
     ├── config.ts            # env-driven configuration
     ├── db.ts                # optional Prisma (pg driver adapter) with in-memory fallback
