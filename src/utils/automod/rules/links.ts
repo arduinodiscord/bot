@@ -39,12 +39,23 @@ export function canonicalDomainEntry(entry: string): string | null {
   return canonicalHost(value);
 }
 
-const URL_RE = /\bhttps?:\/\/[^\s<>"'`]+/gi;
+/**
+ * Markdown emphasis, strike and spoiler markers (`_`, `*`, `~`, `|`) around a
+ * word: "_https://x.ru_", "__x.ru__", "||discord.gg/x||". Discord renders the
+ * link inside them, so they are blanked out before extraction. Markers inside
+ * a word ("my_page") stay, so paths and identifiers aren't split.
+ */
+const MARKDOWN_EDGES = /(?<![\p{L}\p{N}])[*_~|]+|[*_~|]+(?![\p{L}\p{N}])/gu;
+
+/** Deobfuscated text with markdown markers around words blanked out. */
+const linkText = (text: string): string => deobfuscate(text).replace(MARKDOWN_EDGES, ' ');
+
+const URL_RE = /(?<![a-z0-9])https?:\/\/[^\s<>"'`]+/gi;
 const BARE_DOMAIN_RE = /(?<![\p{L}\p{N}_@.-])((?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+[\p{L}][\p{L}\p{N}-]{1,62})(?![\p{L}\p{N}_-])/gu;
 
 /** Host of a URL-ish string, honouring userinfo ("https://discord.com@evil.ru" is evil.ru). */
 export function hostOfUrl(url: string): string | null {
-  const cleaned = url.replace(/[)\].,;:!?'"]+$/, '');
+  const cleaned = url.replace(/[)\].,;:!?'"*_~|]+$/, '');
   try {
     const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
     return canonicalHost(new URL(withScheme).hostname);
@@ -70,7 +81,7 @@ const TEXT_TLDS = new Set(
  * "discord.js", "Serial.print", "config.h") are never read as hosts.
  */
 export function extractHosts(text: string): string[] {
-  const clean = deobfuscate(text);
+  const clean = linkText(text);
   const hosts = new Set<string>();
   for (const match of clean.matchAll(URL_RE)) {
     const host = hostOfUrl(match[0]);
@@ -236,7 +247,7 @@ const INVITE_RE = new RegExp(
  * forms. Codes keep their case.
  */
 export function extractInvites(text: string): InviteRef[] {
-  const clean = deobfuscate(text);
+  const clean = linkText(text);
   const out = new Map<string, InviteRef>();
   for (const m of clean.matchAll(INVITE_RE)) {
     const g = m.groups ?? {};

@@ -4,7 +4,7 @@ import { config, automodRulesConfig } from '../../config';
 import { getInviteUses } from '../../inviteCache';
 import { isAutomodImmune } from '../console';
 import { enforceHit } from './enforce';
-import { evaluateMessage } from './evaluate';
+import { evaluateMemberNames, evaluateMessage } from './evaluate';
 import type { InviteContext } from './invites';
 import { loadFilters } from '../filters';
 import { startPhishingListRefresh } from './phishingList';
@@ -66,6 +66,15 @@ export async function loadAutomodRules(): Promise<void> {
   startPhishingListRefresh();
 }
 
+/**
+ * The text the rules judge: the message plus any forwarded messages
+ * (message snapshots), so a forward can't carry a link past the rules.
+ */
+export function ruleText(message: Pick<Message, 'content' | 'messageSnapshots'>): string {
+  const forwarded = [...(message.messageSnapshots?.values() ?? [])].map((snapshot) => snapshot.content ?? '');
+  return [message.content, ...forwarded].filter(Boolean).join('\n');
+}
+
 /** Evaluate a new or edited message and enforce the most severe hit. */
 export async function runRulesOnMessage(message: Message<true>, edited: boolean): Promise<void> {
   const resolved = await resolveMember(message);
@@ -75,7 +84,8 @@ export async function runRulesOnMessage(message: Message<true>, edited: boolean)
     member?.permissionsIn(message.channelId).has(PermissionFlagsBits.MentionEveryone)
   );
 
-  const hit = await evaluateMessage(message.content, {
+  const text = ruleText(message);
+  const hit = await evaluateMessage(text, {
     edited,
     canMentionEveryone,
     duplicate: edited
@@ -84,5 +94,19 @@ export async function runRulesOnMessage(message: Message<true>, edited: boolean)
     inviteContext: () => homeInviteContext(message.guild),
   });
   if (!hit) return;
-  await enforceHit({ guild: message.guild, userId: message.author.id, member, message }, hit);
+  await enforceHit({ guild: message.guild, userId: message.author.id, member, message, excerpt: text }, hit);
+}
+
+/**
+ * Spam trigger "invite in name": check a member's username, display name and
+ * nickname, on join and whenever one of them changes.
+ */
+export async function runNameCheck(member: GuildMember): Promise<void> {
+  if (!rulesActive() || member.guild.id !== config.serverId || member.user.bot) return;
+  if (isAutomodImmune(member)) return;
+  const hit = await evaluateMemberNames(
+    [member.user.username, member.user.globalName, member.nickname],
+    () => homeInviteContext(member.guild)
+  );
+  if (hit) await enforceHit({ guild: member.guild, userId: member.id, member }, hit);
 }
