@@ -8,6 +8,7 @@ import {
   type SettingKey,
 } from '../utils/settings/registry';
 import type { AppliedChange, ChangeSource, PendingChange, SettingsRepo } from '../utils/settings/repo';
+import { relationProblems } from '../utils/settings/relations';
 import { formatValue, parseInput, validateEntry } from '../utils/settings/values';
 
 /**
@@ -62,10 +63,23 @@ function printApplied(ctx: CliContext, applied: AppliedChange[]): void {
   }
 }
 
-async function apply(ctx: CliContext, changes: PendingChange[], source: ChangeSource): Promise<number> {
+async function apply(
+  ctx: CliContext,
+  changes: PendingChange[],
+  source: ChangeSource,
+  checkRelations = true
+): Promise<number> {
   if (!ctx.writable) {
     ctx.io.err('error: DATABASE_URL is not set; settings can only be changed with a database.');
     return 2;
+  }
+  if (checkRelations) {
+    const problems = relationProblems(await storedValues(ctx), changes);
+    if (problems.length > 0) {
+      for (const p of problems) ctx.io.err(`error: ${p}`);
+      ctx.io.err('Nothing was changed.');
+      return 1;
+    }
   }
   const applied = await ctx.repo.apply(changes, ctx.changedBy, source);
   if (applied.length === 0) ctx.io.out('No changes (already set).');
@@ -248,6 +262,7 @@ export async function runCommand(ctx: CliContext, argv: string[]): Promise<numbe
         io.out('Skipped:');
         for (const s of notable) io.out(`  ${s.env}${s.key ? ` (${s.key})` : ''}: ${s.reason}`);
       }
+      for (const w of plan.warnings) io.err(`warning: ${w}`);
       if (plan.changes.length === 0) {
         io.out('Nothing to import: every setting in the file is blank, the default, or already set.');
         return 0;
@@ -264,7 +279,9 @@ export async function runCommand(ctx: CliContext, argv: string[]): Promise<numbe
       return apply(
         ctx,
         plan.changes.map((c) => ({ key: c.key, value: c.value })),
-        'import'
+        'import',
+        // The old env config accepted these together; import it as it was.
+        false
       );
     }
 
