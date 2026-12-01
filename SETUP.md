@@ -71,7 +71,7 @@ Create these as private staff channels (hidden from `@everyone`) for the feature
 
 | Channel | What lands there | Bot needs |
 |---|---|---|
-| Mod log (automod console) | Automod and join-raid alerts with action buttons | View, Send, Embed Links, Attach Files |
+| Mod log (automod console) | Automod and join-raid alerts with action buttons | View, Send, Embed Links, Attach Files, Pin Messages (for `/automod guide`) |
 | Mod-action log | Every moderation-command action (falls back to the mod log) | View, Send, Embed Links |
 | Message log | Message edits, deletes and bulk deletes (`.txt` transcript) | View, Send, Embed Links, Attach Files |
 | Member log | Nickname, role, name and timeout changes (falls back to the join/leave log) | View, Send, Embed Links |
@@ -195,7 +195,7 @@ Type `/` in your server — the bot's commands should appear:
 | `/ping`, `/about` | everyone | Health check / bot info |
 | Moderation: `/warn`, `/warnings`, `/delwarn`, `/timeout`, `/untimeout` | Moderate Members | Warnings and timeouts, logged to the mod-action log |
 | Moderation: `/kick` · `/ban`, `/unban` · `/purge` | Kick Members · Ban Members · Manage Messages | Remove members, bulk-delete recent messages |
-| `/automod` | Manage Server | Edit the banned-word list, website denylist and invite allowlist; show rule status |
+| `/automod` | Manage Server | Edit the banned-word list, website denylist and invite allowlist; show rule status. `/automod keywords list/remove/block/unblock` reviews the scam words learned from confirmed images (also for manager roles); `/automod guide` posts and pins the alert button guide in the mod log |
 | Modmail: `/reply`, `/areply`, `/note`, `/snippet`, `/close`, `/block`, `/unblock`, `/contact` | Moderate Members | Answer and manage modmail tickets (inside a ticket thread) |
 | `/say` | Manage Server | Send a custom embed as the bot. `description` and field values take a literal `\n` for a line break. `fields` format: `Name::Value \| Name::Value` (e.g. `Rules::Be nice \| Help::Ask in #help`) |
 | **Request more info** (message context menu: right-click a message → **Apps**) | roles in `REQUEST_INFO_ROLE_IDS` and staff (cooldown; none for Manage Messages) | Replies to that message with the `needinfo` checklist for its author |
@@ -206,6 +206,14 @@ Confirm `MOD_LOG_CHANNEL_ID` is set (the bot logs a startup warning if it isn't)
 > ⚠️ Test with a **non-moderator account**: anyone with Manage Messages (or a role in `AUTOMOD_IMMUNE_ROLE_IDS`) is exempt from all automod inspection, so images posted by staff never trigger alerts.
 
 While the blocklist corpus is still small, **learning mode** is active (see below): any image with at least one suspicion signal — scam keywords read from the image, a link, a burst, a new account — is posted to the mod log so moderators can train the filter with the Confirm/Not-spam buttons.
+
+Run `/automod guide` once: it posts and pins a short guide to the alert buttons in the mod-log channel (alerts themselves only carry short button labels). Run it again after an update to refresh the pinned copy.
+
+How image alerts behave:
+- Each alert shows who posted (with account age and join date), the image, the channels with jump links, what the bot already did, and the confidence in plain words.
+- When several accounts post the same image, they share **one alert** that keeps updating (for 10 minutes after it is posted, at most one edit every 3 seconds) until a moderator clicks a button. The account buttons on it act on every raid account, up to 25; accounts that posted the image with a real message are listed but not acted on.
+- **Scam** and **Ban** ask for a second click before acting. Message-flooding and cross-posting alerts only have Time out, Delete messages, Ban and Not spam (dismiss).
+- **Not spam** on an image that was confirmed as a scam also takes back the scam words that confirmation taught. Review learned words with `/automod keywords list`.
 
 **Help-channel features active?**
 Open a new thread in a configured help channel. You should see a "Mark Solved" button appear. If you set `HELP_AUTO_NEEDINFO=true` (off by default), a short post with no code/image also gets the needinfo checklist automatically.
