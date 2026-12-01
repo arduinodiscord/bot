@@ -3,8 +3,15 @@ import assert from 'node:assert/strict';
 import { ModmailHooks } from './hooks';
 import { KeyedLock } from './keyedLock';
 import { MAX_PENDING_MESSAGES, PendingOpens } from './pending';
-import { parseAttachments } from './store';
+import { isUniqueViolation, parseAttachments } from './store';
 import type { IncomingUserMessage, TicketRecord } from './types';
+
+test('isUniqueViolation recognises Prisma P2002 only', () => {
+  assert.equal(isUniqueViolation(Object.assign(new Error('x'), { code: 'P2002' })), true);
+  assert.equal(isUniqueViolation(Object.assign(new Error('x'), { code: 'P2025' })), false);
+  assert.equal(isUniqueViolation(null), false);
+  assert.equal(isUniqueViolation('P2002'), false);
+});
 
 const ticket = { id: 't1' } as TicketRecord;
 

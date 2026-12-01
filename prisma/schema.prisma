@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -120,8 +121,8 @@ enum ModmailDirection {
   system // bot bookkeeping: opened, scheduled close, block, closed, ...
 }
 
-/// One modmail conversation. At most one open ticket per user is enforced by
-/// the bot (per-user lock), not the database.
+/// One modmail conversation. At most one open ticket per user: the bot
+/// serialises opening per user, and a partial unique index backs it up.
 model ModmailTicket {
   id                   String              @id @default(uuid())
   userId               String              @db.VarChar
@@ -141,6 +142,7 @@ model ModmailTicket {
   scheduledCloseSilent Boolean             @default(false)
   messages             ModmailMessage[]
 
+  @@unique([userId], map: "ModmailTicket_userId_open_key", where: { status: "open" })
   @@index([userId, status])
   @@index([status, scheduledCloseAt])
   @@index([status, closedAt])

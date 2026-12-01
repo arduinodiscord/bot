@@ -52,6 +52,15 @@ export function findTicket(prisma: PrismaClient, id: string): Promise<TicketReco
   return prisma.modmailTicket.findUnique({ where: { id } });
 }
 
+/** Whether a write failed on a unique constraint (Prisma P2002). */
+export function isUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'P2002';
+}
+
+/**
+ * Insert a ticket. A second open ticket for the same user fails with a
+ * unique violation (partial index ModmailTicket_userId_open_key).
+ */
 export function createTicket(
   prisma: PrismaClient,
   data: { userId: string; threadId: string; openedBy: string }
