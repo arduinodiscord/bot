@@ -8,7 +8,6 @@ import {
 } from 'discord.js';
 import { getPrisma } from '../utils/db';
 import { config } from '../utils/config';
-import { isManagerFacts, factsOf } from '../utils/roles';
 import {
   REASON_MAX,
   missingPermission,
@@ -101,7 +100,8 @@ export class ReasonCommand extends Command {
         issuerId: row.moderatorId,
         botId: interaction.client.user.id,
         ownerId: guild.ownerId,
-        editorManagesServer: isManagerFacts(factsOf(editor)),
+        // The real permission, not the manager role: like /settings' privilege keys.
+        editorManagesServer: editor.permissions.has(PermissionFlagsBits.ManageGuild),
         editorTop: editor.roles.highest.position,
         issuerTop: issuer.member ? issuer.member.roles.highest.position : null,
       });

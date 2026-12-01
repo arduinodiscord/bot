@@ -167,8 +167,12 @@ export async function enforceHit(target: EnforceTarget, hit: RuleHit): Promise<R
 
   // 5. Timeout.
   let autoTimedOut = false;
-  // Already in the automod's timeout: don't restart it for every message of the burst.
-  if (actions.has('timeout') && !kickDue && !automodTimeoutActive(userId)) {
+  // Already in the automod's timeout: don't restart it for every message of the
+  // burst. Checked against the live member too, so a timeout a moderator lifted
+  // early (by command, by hand or with Not spam) doesn't block the next one.
+  const live = guild.members.cache.get(userId);
+  const alreadyTimedOut = automodTimeoutActive(userId) && (live ? live.isCommunicationDisabled() : true);
+  if (actions.has('timeout') && !kickDue && !alreadyTimedOut) {
     const ms = hit.rule === 'spam' ? automodRulesConfig.spamTimeoutMs : automodConfig.timeoutMs;
     autoTimedOut = await timeoutFor(guild, member, userId, ms, reason);
     if (autoTimedOut) {

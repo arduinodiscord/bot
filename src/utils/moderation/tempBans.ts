@@ -69,6 +69,11 @@ export async function markTempBanDone(prisma: PrismaClient, id: string): Promise
   return result.count > 0;
 }
 
+/** Reopen a schedule whose unban failed, so the next sweep retries it. */
+export async function unmarkTempBanDone(prisma: PrismaClient, id: string): Promise<void> {
+  await prisma.tempBan.updateMany({ where: { id, done: true }, data: { done: false } });
+}
+
 /** The reason recorded for the automatic unban. */
 export const expiryReason = (row: Pick<TempBanRow, 'moderatorId' | 'reason'>): string =>
   `Temporary ban expired (banned by <@${row.moderatorId}>: ${row.reason || 'No reason given'})`;
@@ -80,6 +85,8 @@ export interface SweepDeps {
   fetchDue(now: Date): Promise<TempBanRow[]>;
   unban(row: TempBanRow, reason: string): Promise<UnbanResult>;
   markDone(id: string): Promise<boolean>;
+  /** Undo markDone after a failed unban, so the next pass retries. */
+  unmarkDone(id: string): Promise<void>;
   record(row: TempBanRow, reason: string): Promise<void>;
 }
 
@@ -94,14 +101,17 @@ export async function sweepTempBans(deps: SweepDeps, now: Date): Promise<{ unban
   let failed = 0;
   for (const row of await deps.fetchDue(now)) {
     const reason = expiryReason(row);
+    // Claim the schedule BEFORE unbanning: a moderator extending the ban
+    // (which closes this schedule and opens a new one) or an /unban in the
+    // meantime makes the claim fail, and the user stays banned. Only the pass
+    // that claims it records it.
+    if (!(await deps.markDone(row.id))) continue;
     const result = await deps.unban(row, reason);
     if (result === 'failed') {
       failed++;
+      await deps.unmarkDone(row.id);
       continue;
     }
-    // Only the pass that marks it done records it, so two overlapping
-    // passes (or an /unban racing the sweep) never record it twice.
-    if (!(await deps.markDone(row.id))) continue;
     if (result === 'unbanned') {
       unbanned++;
       await deps.record(row, reason);

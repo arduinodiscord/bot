@@ -32,12 +32,18 @@ export class AuditLogModerationListener extends Listener {
       Date.now()
     );
     if (!record) return;
-    // A ban lifted by hand ends any temporary-ban schedule for it.
+    // A ban lifted by hand (or by another bot) ends any temporary-ban schedule for it.
     const prisma = getPrisma();
     if (record.action === 'unban' && prisma)
       await cancelTempBans(prisma, record.targetId, guild.id).catch((error) =>
         this.container.logger.error(`Audit log: cancelling the temp ban of ${record.targetId} failed:`, error)
       );
+    // Only record what people did by hand: another bot's actions are its own
+    // business and would flood the mod-action log under a wrong label.
+    const executor =
+      entry.executor ??
+      (await this.container.client.users.fetch(record.moderatorId).catch(() => null));
+    if (executor?.bot) return;
     const outcome = await recordModAction(this.container.client, record);
     if (outcome.saveFailed || outcome.logFailed)
       this.container.logger.warn(

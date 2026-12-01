@@ -3,9 +3,9 @@ import {
   EmbedBuilder,
   InteractionContextType,
   MessageFlags,
-  PermissionFlagsBits,
 } from 'discord.js';
 import { config } from '../utils/config';
+import { isHelperInteraction } from '../utils/interactionRoles';
 import tags from '../utils/tags';
 import { resolveTag } from '../utils/resolveTag';
 import universalEmbed from '../utils/embed';
@@ -87,9 +87,8 @@ export class TagCommand extends Command {
         flags: MessageFlags.Ephemeral,
       });
 
-    const isStaff =
-      interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages) ??
-      false;
+    // Helpers and moderators skip the cooldown: posting tags is their job.
+    const isStaff = isHelperInteraction(interaction);
     const wait = isStaff ? 0 : cooldown.remaining(interaction.user.id);
     if (wait > 0)
       return interaction.reply({

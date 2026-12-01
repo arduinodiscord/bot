@@ -8,6 +8,7 @@ import {
 } from 'discord.js';
 import { resolveTag } from '../utils/resolveTag';
 import { config } from '../utils/config';
+import { isModeratorInteraction } from '../utils/interactionRoles';
 
 /**
  * Whether a member may use "Request more info": staff always; otherwise only
@@ -55,9 +56,7 @@ export class RequestInfoCommand extends Command {
   ) {
     if (!interaction.isMessageContextMenuCommand()) return;
 
-    const isStaff =
-      interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages) ??
-      false;
+    const isStaff = isModeratorInteraction(interaction);
     const member = interaction.member;
     const roleIds = !member
       ? []

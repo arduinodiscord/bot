@@ -3,7 +3,7 @@ import type { Client } from 'discord.js';
 import { getPrisma } from '../db';
 import { recordModAction } from './actions';
 import { isNotMemberError } from './outcome';
-import { fetchDueTempBans, markTempBanDone, sweepTempBans, type UnbanResult } from './tempBans';
+import { fetchDueTempBans, markTempBanDone, sweepTempBans, unmarkTempBanDone, type UnbanResult } from './tempBans';
 
 const SWEEP_INTERVAL_MS = 60_000;
 
@@ -34,6 +34,7 @@ async function sweepOnce(client: Client<true>): Promise<void> {
           }
         },
         markDone: (id) => markTempBanDone(prisma, id),
+        unmarkDone: (id) => unmarkTempBanDone(prisma, id),
         record: async (row, reason) => {
           await recordModAction(client, {
             action: 'unban',

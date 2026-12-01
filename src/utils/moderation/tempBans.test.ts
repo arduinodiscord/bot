@@ -13,7 +13,7 @@ const row = (id: string, over: Partial<TempBanRow> = {}): TempBanRow => ({
 });
 
 function fakeDeps(rows: TempBanRow[], results: Record<string, UnbanResult>, alreadyDone: string[] = []) {
-  const calls = { unbanned: [] as string[], done: [] as string[], recorded: [] as string[] };
+  const calls = { unbanned: [] as string[], done: [] as string[], recorded: [] as string[], reopened: [] as string[] };
   const deps: SweepDeps = {
     fetchDue: async () => rows,
     unban: async (r) => {
@@ -24,6 +24,10 @@ function fakeDeps(rows: TempBanRow[], results: Record<string, UnbanResult>, alre
       if (alreadyDone.includes(id)) return false;
       calls.done.push(id);
       return true;
+    },
+    unmarkDone: async (id) => {
+      calls.done = calls.done.filter((d) => d !== id);
+      calls.reopened.push(id);
     },
     record: async (r, reason) => {
       calls.recorded.push(`${r.id}:${reason}`);
@@ -62,8 +66,16 @@ test('a ban already lifted by hand is closed without a record', async () => {
   assert.deepEqual(calls.recorded, []);
 });
 
-test('a schedule someone else closed first is not recorded twice', async () => {
+test('a schedule someone else closed first is not unbanned or recorded', async () => {
+  // e.g. a moderator extended the ban: the old schedule is closed, a new one opened.
   const { deps, calls } = fakeDeps([row('1')], {}, ['1']);
   await sweepTempBans(deps, new Date());
+  assert.deepEqual(calls.unbanned, []);
   assert.deepEqual(calls.recorded, []);
+});
+
+test('a failed unban reopens its claimed schedule', async () => {
+  const { deps, calls } = fakeDeps([row('1')], { '1': 'failed' });
+  await sweepTempBans(deps, new Date());
+  assert.deepEqual(calls.reopened, ['1']);
 });
