@@ -14,7 +14,7 @@ import { container } from '@sapphire/framework';
 import { automodConfig } from '../config';
 import { getPrisma } from '../db';
 import { isModerator } from '../roles';
-import type { Incident, IncidentLevel } from './incidents';
+import { isTextIncident, type Incident, type IncidentLevel } from './incidents';
 
 /** Embed color driven by confidence tier rather than incident level. */
 function tierColor(tier: Incident['tier']): number {
@@ -51,6 +51,14 @@ const LEVEL_TITLE: Record<IncidentLevel, string> = {
   crosspost: 'Possible cross-channel question spam',
 };
 
+/** Confidence in plain words, after the tier and score. */
+const CONFIDENCE_WORDS: Record<Incident['tier'], string> = {
+  critical: 'known scam image',
+  high: 'very likely spam',
+  medium: 'not sure, please check',
+  low: 'probably fine, please check',
+};
+
 /**
  * What the bot actually did automatically before a human saw the alert. Each
  * field is only present when that action was attempted, so the alert can
@@ -62,12 +70,18 @@ export interface AutoActionResult {
   attempted?: number;
   timedOut?: boolean;
   banned?: boolean;
+  /** Grouped raid alerts: how many accounts each action worked or failed for. */
+  accounts?: { timedOut: number; timeoutFailed: number; banned: number; banFailed: number };
 }
 
 /** Alert field that reports what the bot already did (tests key off this). */
 export const AUTO_ACTION_FIELD = 'Already done automatically';
 
+/** Most accounts one moderator click may ban or time out (blast-radius limit). */
+export const MAX_BULK_ACCOUNTS = 25;
+
 const tick = (ok: boolean) => (ok ? '✅' : '❌');
+const accounts = (n: number) => (n === 1 ? '' : ` ${n} accounts`);
 
 /** Human-readable summary of an auto-action, flagging anything that failed. */
 function describeAutoAction(result: AutoActionResult): string {
@@ -76,6 +90,13 @@ function describeAutoAction(result: AutoActionResult): string {
     parts.push(
       `${tick(result.deleted === result.attempted)} Deleted ${result.deleted ?? 0}/${result.attempted} message(s)`
     );
+  const a = result.accounts;
+  if (a) {
+    if (a.timedOut > 0) parts.push(`✅ Timed out${accounts(a.timedOut)}`);
+    if (a.timeoutFailed > 0) parts.push(`❌ Timeout FAILED for ${a.timeoutFailed} account(s)`);
+    if (a.banned > 0) parts.push(`✅ Banned${accounts(a.banned)}`);
+    if (a.banFailed > 0) parts.push(`❌ Ban FAILED for ${a.banFailed} account(s)`);
+  }
   if (result.timedOut !== undefined)
     parts.push(`${tick(result.timedOut)} ${result.timedOut ? 'Timed out' : 'Timeout FAILED'}`);
   if (result.banned !== undefined)
@@ -83,19 +104,24 @@ function describeAutoAction(result: AutoActionResult): string {
   const failed =
     (result.attempted !== undefined && result.deleted !== result.attempted) ||
     result.timedOut === false ||
-    result.banned === false;
+    result.banned === false ||
+    Boolean(a && (a.timeoutFailed > 0 || a.banFailed > 0));
   return (
     parts.join('\n') +
     (failed
-      ? '\n**Some actions failed.** Check that the bot has Manage Messages, Moderate Members and Ban Members, and that its role is above the user\'s. Use the buttons below or act manually.'
-      : '\nUse the buttons below to go further or undo.')
+      ? '\n**Some actions failed.** The bot needs Manage Messages, Moderate Members and Ban Members, and a role above the user\'s. Use the buttons or act manually.'
+      : '')
   );
 }
 
 /** Whether an auto-action result recorded any attempted action. */
 export const attemptedAutoAction = (result: AutoActionResult | null): result is AutoActionResult =>
   result !== null &&
-  (result.attempted !== undefined || result.timedOut !== undefined || result.banned !== undefined);
+  (result.attempted !== undefined ||
+    result.timedOut !== undefined ||
+    result.banned !== undefined ||
+    (result.accounts !== undefined &&
+      Object.values(result.accounts).some((n) => n > 0)));
 
 /** One moderation action button bound to an incident id. */
 function actionButton(
@@ -110,24 +136,35 @@ function actionButton(
     .setStyle(style);
 }
 
-/** Plain explanation of every alert button, shown on each alert. */
-/** Button explanations, split across two fields (each field is capped at 1024 chars). */
-const BUTTON_GUIDE: Array<{ name: string; value: string }> = [
-  {
-    name: 'What the confirm buttons do',
-    value: [
-      '**Confirm scam**: only for real scam graphics. Deletes the messages and bans the poster, plus other accounts that posted the same image with no text or a short caption (up to 10). Accounts that posted it with a real message are not banned. Blocklists the exact image: anyone who posts it again with no text, or from a new account, is banned automatically; an established member posting it with text (often a warning) is flagged for you instead. Also adds words from the image text to the scam filter. If every image in the post is a scam, use this; if one is an innocent image the scammer attached, use Ban this user only.',
-      '**Confirm spam**: deletes the messages, times out the user and blocklists the image as spam. Future posts of it are deleted and the poster is timed out automatically.',
-    ].join('\n'),
-  },
-  {
-    name: 'What the other buttons do',
-    value: [
-      '**Time out only** / **Ban this user only** / **Delete messages only**: act on this user or these messages. Nothing is blocklisted. Ban also deletes their last 24 hours of messages.',
-      '**Not spam**: removes the image from the blocklist if it was on it, allowlists it so it is not flagged again, and lifts a timeout the bot applied. It cannot undo a ban or restore deleted messages.',
-    ].join('\n'),
-  },
-];
+/**
+ * Accounts the account-wide buttons (scam, spam, time out, ban) act on: the
+ * alert's user plus the raid accounts (posted the image with no text or a
+ * short caption), capped.
+ */
+export function targetAccounts(incident: Pick<Incident, 'userId' | 'raidUserIds'>): string[] {
+  return [...new Set([incident.userId, ...incident.raidUserIds])].slice(0, MAX_BULK_ACCOUNTS);
+}
+
+/** Short line under every alert pointing at the guide (no per-alert button essay). */
+const GUIDE_POINTER = 'Button guide: pinned in this channel (/automod guide).';
+export const ALERT_FOOTER = `Scam and Ban ask before acting. ${GUIDE_POINTER}`;
+const TEXT_ALERT_FOOTER = `Ban asks before acting. ${GUIDE_POINTER}`;
+
+/** Who/when facts about the alert's user. */
+function memberFields(member: GuildMember) {
+  return [
+    {
+      name: 'Account created',
+      value: time(member.user.createdAt, TimestampStyles.RelativeTime),
+      inline: true,
+    },
+    {
+      name: 'Joined server',
+      value: member.joinedAt ? time(member.joinedAt, TimestampStyles.RelativeTime) : 'unknown',
+      inline: true,
+    },
+  ];
+}
 
 /** Build the alert message moderators see in the console channel. */
 export function buildAlertPayload(
@@ -136,6 +173,7 @@ export function buildAlertPayload(
   autoAction: AutoActionResult | null,
   evidence?: { image?: Buffer; previewUrl?: string }
 ): MessageCreateOptions {
+  const text = isTextIncident(incident);
   // Capped so a wide raid can't push the field past Discord's 1024-char limit
   // (which would make the whole alert fail to send).
   const channels = [...new Set(incident.messages.map((m) => `<#${m.channelId}>`))];
@@ -147,54 +185,67 @@ export function buildAlertPayload(
   // attach our own copy; fall back to Discord's (soon dead) proxy URL.
   const previewUrl = evidence?.image ? 'attachment://evidence.png' : evidence?.previewUrl;
 
+  const JUMP_CAP = 5;
   const jumpLinks =
     incident.messages
-      .slice(0, 5)
+      .slice(0, JUMP_CAP)
       .map(
         (m, i) =>
           `[#${i + 1}](https://discord.com/channels/${incident.guildId}/${m.channelId}/${m.messageId})`
       )
-      .join(' • ') || '—';
+      .join(' • ') +
+      (incident.messages.length > JUMP_CAP ? ` +${incident.messages.length - JUMP_CAP} more` : '') || '—';
 
-  // Confidence tier drives the embed color.
+  const targets = targetAccounts(incident);
+  const others = new Set([...incident.clusterUserIds, ...incident.raidUserIds]);
+  others.delete(incident.userId);
+  const who =
+    `<@${incident.userId}> \`${incident.userId}\`` +
+    (others.size > 0 ? ` and ${others.size} other account(s), listed below` : '');
+
   const embed = new EmbedBuilder()
     .setColor(tierColor(incident.tier))
     .setTitle(LEVEL_TITLE[incident.level])
-    .setDescription(`<@${incident.userId}> \`${incident.userId}\``)
-    .addFields(
-      {
-        name: 'Signal',
-        value: `**${LEVEL_LABEL[incident.level]}**: ${incident.reason}`,
-      },
-      {
-        name: 'Confidence',
-        value: `${incident.tier.toUpperCase()} (${incident.score}/100)`,
-        inline: true,
-      },
-      { name: 'Channels', value: channelMentions, inline: true },
-      { name: 'Messages', value: String(incident.messages.length), inline: true }
-    );
+    .setDescription(who)
+    .addFields({ name: 'Signal', value: `**${LEVEL_LABEL[incident.level]}**: ${incident.reason}`.slice(0, 1024) });
 
-  // Signal breakdown — note: points are indicative weights, not addends.
-  const signalsValue =
-    incident.matched.length > 0
-      ? incident.matched.map((m) => `• ${m.label} (+${m.points})`).join('\n')
-      : '—';
-  embed.addFields({ name: 'Signals (indicative weights)', value: signalsValue });
+  // Text detectors are not scored, so a confidence there would be made up.
+  if (!text)
+    embed.addFields({
+      name: 'Confidence',
+      value: `${incident.tier.toUpperCase()} (${incident.score}/100): ${CONFIDENCE_WORDS[incident.tier]}`,
+      inline: true,
+    });
+  embed.addFields(
+    { name: 'Channels', value: channelMentions, inline: true },
+    { name: 'Messages', value: String(incident.messages.length), inline: true }
+  );
 
-  // Cross-user cluster accounts (cap at 10).
-  if (incident.clusterUserIds.length > 1) {
-    const cap = 10;
-    const shown = incident.clusterUserIds.slice(0, cap);
-    const overflow = incident.clusterUserIds.length - shown.length;
-    const raid = new Set(incident.raidUserIds);
+  if (incident.matched.length > 0)
+    embed.addFields({
+      name: 'Why',
+      value: incident.matched
+        .slice(0, 12)
+        .map((m) => `• ${m.label} (+${m.points})`)
+        .join('\n')
+        .slice(0, 1024),
+    });
+
+  // Every account involved (cap at 25). Accounts that posted the image with a
+  // real message are marked: the account buttons leave them alone.
+  if (others.size > 0) {
+    const all = [incident.userId, ...others];
+    const cap = 25;
+    const raid = new Set(targets);
     const accountsValue =
-      shown.map((id) => `<@${id}>${raid.has(id) ? '' : ' (with text)'}`).join(' ') +
-      (overflow > 0 ? ` +${overflow} more` : '');
-    embed.addFields({ name: 'Accounts', value: accountsValue });
+      all
+        .slice(0, cap)
+        .map((id) => `<@${id}>${raid.has(id) ? '' : ' (with text)'}`)
+        .join(' ') + (all.length > cap ? ` +${all.length - cap} more` : '');
+    embed.addFields({ name: `Accounts (${all.length})`, value: accountsValue.slice(0, 1024) });
   }
 
-  // OCR detected text (untrusted — hard-capped at 200 chars, newlines collapsed).
+  // OCR detected text (untrusted — hard-capped, newlines collapsed).
   if (incident.ocrText.length > 0) {
     const MAX_OCR = 180;
     let ocrDisplay = incident.ocrText.replace(/\s*\n\s*/g, ' ').replace(/`/g, "'").trim();
@@ -203,88 +254,112 @@ export function buildAlertPayload(
     }
     // Code block: attacker-controlled text must not render as masked links
     // or formatting in the mod channel.
-    embed.addFields({ name: 'Detected text', value: '```\n' + ocrDisplay + '\n```' });
+    embed.addFields({ name: 'Text in the image', value: '```\n' + ocrDisplay + '\n```' });
   }
 
-  // Thumbnail: prefer the offending image preview; fall back to member avatar.
-  if (previewUrl) {
-    embed.setThumbnail(previewUrl);
-    if (member) {
-      embed
-        .setAuthor({ name: member.user.tag, iconURL: member.displayAvatarURL() })
-        .addFields(
-          {
-            name: 'Account created',
-            value: time(member.user.createdAt, TimestampStyles.RelativeTime),
-            inline: true,
-          },
-          {
-            name: 'Joined server',
-            value: member.joinedAt
-              ? time(member.joinedAt, TimestampStyles.RelativeTime)
-              : 'unknown',
-            inline: true,
-          }
-        );
-    }
-  } else if (member) {
-    embed
-      .setThumbnail(member.displayAvatarURL())
-      .setFooter({ text: member.user.tag })
-      .addFields(
-        {
-          name: 'Account created',
-          value: time(member.user.createdAt, TimestampStyles.RelativeTime),
-          inline: true,
-        },
-        {
-          name: 'Joined server',
-          value: member.joinedAt
-            ? time(member.joinedAt, TimestampStyles.RelativeTime)
-            : 'unknown',
-          inline: true,
-        }
-      );
-  }
+  // Thumbnail: the offending image when there is one, else the avatar.
+  if (member) {
+    embed.setAuthor({ name: member.user.tag, iconURL: member.displayAvatarURL() }).addFields(...memberFields(member));
+    embed.setThumbnail(previewUrl ?? member.displayAvatarURL());
+  } else if (previewUrl) embed.setThumbnail(previewUrl);
 
   embed.addFields({ name: 'Jump to messages', value: jumpLinks });
 
   if (attemptedAutoAction(autoAction)) {
     embed.addFields({ name: AUTO_ACTION_FIELD, value: describeAutoAction(autoAction) });
+  } else {
+    embed.addFields({ name: AUTO_ACTION_FIELD, value: 'Nothing yet. Waiting for a moderator.' });
   }
 
   if (incident.learning) {
     embed.addFields({
       name: 'Learning mode',
-      value:
-        'The filter is still collecting examples, so it posts images it is unsure about. ' +
-        'This one may be fine. Your choice of Confirm scam, Confirm spam or Not spam trains it. ' +
-        'Learning mode turns itself off once enough images have been confirmed.',
+      value: 'Still learning, so it posts images it is unsure about. This one may be fine. Your click trains it.',
     });
   }
 
-  embed.addFields(...BUTTON_GUIDE);
-
-  // Row 1: confirmscam, confirm, timeout, ban  (4 buttons)
-  // Row 2: delete, dismiss                     (2 buttons)
-  // Total: 6 buttons across 2 rows — no row exceeds the Discord limit of 5.
-  const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    actionButton('confirmscam', 'Confirm scam: ban all posters, auto-ban image', ButtonStyle.Danger, incident.id),
-    actionButton('confirm', 'Confirm spam: delete, time out, auto-delete image', ButtonStyle.Danger, incident.id),
-    actionButton('timeout', 'Time out only', ButtonStyle.Secondary, incident.id),
-    actionButton('ban', 'Ban this user only', ButtonStyle.Danger, incident.id)
-  );
-  const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    actionButton('delete', 'Delete messages only', ButtonStyle.Secondary, incident.id),
-    actionButton('dismiss', 'Not spam: allowlist image, lift timeout', ButtonStyle.Success, incident.id)
-  );
+  embed.setFooter({ text: text ? TEXT_ALERT_FOOTER : ALERT_FOOTER });
 
   return {
     embeds: [embed],
-    components: [row1, row2],
+    components: text ? textButtons(incident) : imageButtons(incident, targets.length),
     files: evidence?.image ? [{ attachment: evidence.image, name: 'evidence.png' }] : [],
     allowedMentions: { parse: [] },
   };
+}
+
+/**
+ * Image alerts. The labels say what each button does; Scam and Ban ask for a
+ * second click before acting.
+ */
+function imageButtons(incident: Incident, n: number): ActionRowBuilder<ButtonBuilder>[] {
+  const many = n > 1 ? ` ${n} accounts` : '';
+  return [
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      actionButton('confirmscam', `Scam: ban${many}, blocklist image`, ButtonStyle.Danger, incident.id),
+      actionButton('confirm', `Spam: time out${many}, blocklist image`, ButtonStyle.Danger, incident.id),
+      actionButton('ban', `Ban${many || ' user'} only`, ButtonStyle.Danger, incident.id)
+    ),
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      actionButton('timeout', `Time out${many || ' user'} only`, ButtonStyle.Secondary, incident.id),
+      actionButton('delete', 'Delete messages only', ButtonStyle.Secondary, incident.id),
+      actionButton('dismiss', 'Not spam (undo)', ButtonStyle.Success, incident.id)
+    ),
+  ];
+}
+
+/** Flood and cross-post alerts: no image, so nothing to blocklist. */
+function textButtons(incident: Incident): ActionRowBuilder<ButtonBuilder>[] {
+  return [
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      actionButton('timeout', 'Time out', ButtonStyle.Secondary, incident.id),
+      actionButton('delete', 'Delete messages', ButtonStyle.Secondary, incident.id),
+      actionButton('ban', 'Ban', ButtonStyle.Danger, incident.id),
+      actionButton('dismiss', 'Not spam (dismiss)', ButtonStyle.Success, incident.id)
+    ),
+  ];
+}
+
+/** Title of the pinned button guide (used to find and refresh it). */
+export const GUIDE_TITLE = 'Automod alerts: what the buttons do';
+
+/** The one-time button guide, pinned in the mod-log channel by /automod guide. */
+export function buildGuidePayload(): MessageCreateOptions {
+  const embed = new EmbedBuilder()
+    .setColor(0x1c7ed6)
+    .setTitle(GUIDE_TITLE)
+    .setDescription(
+      [
+        'Each alert shows who posted, the image, where, what the bot already did, and how sure it is.',
+        'When several accounts post the same image, they share one alert that keeps updating. Its buttons act on all of those accounts (up to 25), except ones that posted it with a real message.',
+      ].join('\n')
+    )
+    .addFields(
+      {
+        name: 'Image alerts',
+        value: [
+          '**Scam**: only for real scam graphics (crypto, fake giveaways). Bans the accounts, deletes the messages and blocklists the image: later posts of it are banned automatically. Asks you to confirm.',
+          '**Spam**: unwanted but not a scam (ads, junk). Times out the accounts, deletes, and blocklists the image so later posts are deleted.',
+          '**Ban ... only**: bans without blocklisting. Use this when the scammer also attached an innocent image, so that image is not blocklisted. Asks you to confirm.',
+          '**Time out ... only** / **Delete messages only**: just that, nothing is blocklisted.',
+          '**Not spam (undo)**: the bot got it wrong. Removes the image from the blocklist, stops flagging it, lifts timeouts the bot gave, and unlearns words it learned from it. It cannot unban or restore deleted messages.',
+        ].join('\n'),
+      },
+      {
+        name: 'Message flooding and cross-posting alerts',
+        value: '**Time out**, **Delete messages**, **Ban** (asks to confirm), or **Not spam (dismiss)**. Nothing is blocklisted.',
+      },
+      {
+        name: 'Learning mode',
+        value:
+          'At first the bot knows no scam images, so it posts anything slightly suspicious. Expect noise for the first weeks. Every Scam, Spam or Not spam click teaches it, and it goes quiet once enough images are confirmed.',
+      },
+      {
+        name: 'Learned words',
+        value: 'Scam clicks teach it words from the image text. Managers can review them with `/automod keywords list`, and remove or block bad ones.',
+      }
+    );
+  return { embeds: [embed], allowedMentions: { parse: [] } };
 }
 
 /** Apply a timeout to a member. Returns false if blocked by hierarchy/perms. */
