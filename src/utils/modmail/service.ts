@@ -398,6 +398,7 @@ export async function relayUserMessage(
       content: message.content,
       attachments: message.attachments,
       stickers: message.stickers,
+      sentAt: message.createdAt,
     }),
     message.attachments
   );
@@ -412,6 +413,7 @@ export async function relayUserMessage(
     attachments: message.attachments,
     discordMessageId: message.id,
     threadMessageId,
+    createdAt: message.createdAt,
   });
   void modmailHooks.emit('message', { ticket, message: record });
   return { ok: true, record };

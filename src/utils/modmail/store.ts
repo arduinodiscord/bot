@@ -91,6 +91,8 @@ export async function addMessage(
     attachments?: StoredAttachment[];
     discordMessageId?: string | null;
     threadMessageId?: string | null;
+    /** When it was written; defaults to now. A held DM keeps its send time. */
+    createdAt?: Date;
   }
 ): Promise<MessageRecord> {
   const row = await prisma.modmailMessage.create({

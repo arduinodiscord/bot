@@ -189,13 +189,15 @@ export function userMessageThreadEmbed(input: {
   content: string;
   attachments: readonly StoredAttachment[];
   stickers?: readonly string[];
+  /** When the member sent it (DMs held during the confirm prompt are relayed later). */
+  sentAt?: Date;
 }): APIEmbed {
   const embed: APIEmbed = {
     color: COLORS.user,
     author: { name: clip(input.authorName, EMBED_LIMITS.authorName), ...(input.avatarUrl ? { icon_url: input.avatarUrl } : {}) },
     description: body(input.content),
     footer: { text: 'User' },
-    timestamp: new Date().toISOString(),
+    timestamp: (input.sentAt ?? new Date()).toISOString(),
   };
   const withFiles = withAttachments(embed, input.attachments);
   return input.stickers?.length
