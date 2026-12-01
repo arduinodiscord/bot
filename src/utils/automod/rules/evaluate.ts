@@ -8,9 +8,10 @@ import {
   domainMatches,
   extractHosts,
   extractInvites,
-  findMaskedLinkMismatch,
+  findMaskedLinkMismatches,
   isOfficialHost,
   lookalikeReason,
+  type MaskedLinkMismatch,
 } from './links';
 import { matchWords } from './normalize';
 import { isListedPhishing } from './phishingList';
@@ -103,13 +104,14 @@ export function checkHosts(hosts: string[]): RuleHit | null {
 
 /**
  * Whether a masked link is the dangerous kind: it opens a lookalike, listed
- * or denylisted site, or its text shows a lookalike or an official
+ * or denylisted site (or an IDN dressed up as the shown domain), or its text shows a lookalike or an official
  * Discord/Steam address (the "[discord.com/gift](...)" bait). Anything else is
  * a mismatch between two ordinary sites, which is usually innocent.
  */
-export function isBaitMaskedLink(shown: string, target: string): boolean {
+export function isBaitMaskedLink({ shown, target, idnLookalike }: MaskedLinkMismatch): boolean {
   return Boolean(
-    lookalikeReason(target) ||
+    idnLookalike ||
+      lookalikeReason(target) ||
       isListedPhishing(target) ||
       isDenylisted(target) ||
       lookalikeReason(shown) ||
@@ -138,9 +140,11 @@ export async function evaluateMessage(content: string, options: EvaluateOptions 
   const hostHit = checkHosts(extractHosts(content));
   if (hostHit) return hostHit;
   if (spamOn('maskedLinks')) {
-    const masked = findMaskedLinkMismatch(content);
-    if (masked) {
-      const bait = isBaitMaskedLink(masked.shown, masked.target);
+    const mismatches = findMaskedLinkMismatches(content);
+    if (mismatches.length > 0) {
+      // Report the worst pair: one bait link anywhere keeps the full treatment.
+      const masked = mismatches.find((m) => isBaitMaskedLink(m)) ?? mismatches[0];
+      const bait = isBaitMaskedLink(masked);
       return {
         rule: 'spam',
         trigger: 'maskedLinks',

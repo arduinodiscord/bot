@@ -44,22 +44,27 @@ export function registrableDomain(host: string): string {
 
 // --- Same owner ---------------------------------------------------------------
 
-/** A country-code variant of a brand: amazon.de, amazon.co.uk, amazon.com.au. */
-const brandTlds = (brand: string) => new RegExp(`^${brand}\\.(?:[a-z]{2,3}|(?:co|com)\\.[a-z]{2})$`);
+/** Amazon's own storefront domains (not every TLD: amazon.xyz could belong to anyone). */
+const AMAZON_STORES = [
+  'amazon.com', 'amazon.ca', 'amazon.com.mx', 'amazon.com.br', 'amazon.co.uk', 'amazon.de', 'amazon.fr',
+  'amazon.it', 'amazon.es', 'amazon.nl', 'amazon.se', 'amazon.pl', 'amazon.com.be', 'amazon.ie', 'amazon.in',
+  'amazon.co.jp', 'amazon.cn', 'amazon.com.au', 'amazon.sg', 'amazon.ae', 'amazon.sa', 'amazon.eg',
+  'amazon.com.tr',
+];
 
 /**
  * Registrable domains run by one company, so a masked link showing one and
  * opening another is not a mismatch. Only pairs known to share an owner.
  * github.io is NOT here: its pages are written by anyone.
  */
-const SITE_GROUPS: Array<{ site: string; domains: string[]; pattern?: RegExp }> = [
+const SITE_GROUPS: Array<{ site: string; domains: string[] }> = [
   { site: 'youtube', domains: ['youtube.com', 'youtu.be', 'youtube-nocookie.com'] },
   { site: 'github', domains: ['github.com', 'githubusercontent.com', 'githubassets.com'] },
-  { site: 'amazon', domains: ['amzn.to', 'amzn.eu', 'amzn.asia', 'a.co'], pattern: brandTlds('amazon') },
-  { site: 'aliexpress', domains: [], pattern: /^aliexpress\.(?:com|us|ru)$/ },
+  { site: 'amazon', domains: [...AMAZON_STORES, 'amzn.to', 'amzn.eu', 'amzn.asia', 'a.co'] },
+  { site: 'aliexpress', domains: ['aliexpress.com', 'aliexpress.us', 'aliexpress.ru'] },
   { site: 'espressif', domains: ['espressif.com', 'esp32.com'] },
   { site: 'x', domains: ['x.com', 'twitter.com', 't.co'] },
-  { site: 'google', domains: ['goo.gl', 'forms.gle', 'g.co'], pattern: brandTlds('google') },
+  { site: 'google', domains: ['google.com', 'goo.gl', 'forms.gle', 'g.co'] },
   {
     site: 'discord',
     domains: ['discord.com', 'discord.gg', 'discordapp.com', 'discordapp.net', 'discord.media', 'discord.gift', 'discord.new', 'dis.gd'],
@@ -73,7 +78,7 @@ const SITE_GROUPS: Array<{ site: string; domains: string[]; pattern?: RegExp }> 
 export function siteOf(host: string): string {
   const registrable = registrableDomain(host.replace(/^www\./, ''));
   for (const group of SITE_GROUPS)
-    if (group.domains.includes(registrable) || group.pattern?.test(registrable)) return `@${group.site}`;
+    if (group.domains.includes(registrable)) return `@${group.site}`;
   return registrable;
 }
 

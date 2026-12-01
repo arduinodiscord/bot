@@ -274,27 +274,50 @@ function domainsInLinkText(text: string): string[] {
 export interface MaskedLinkMismatch {
   shown: string;
   target: string;
+  /**
+   * The target is an internationalised (punycode) host that only looks like
+   * the shown domain once lookalike letters are folded, e.g. "аmazon.com"
+   * with a Cyrillic "а". Always a mismatch, and always suspicious.
+   */
+  idnLookalike?: boolean;
 }
 
+const isPunycode = (host: string): boolean => host.split('.').some((label) => label.startsWith('xn--'));
+
 /**
- * A markdown link whose visible text shows a domain other than the one it
- * opens, e.g. [steamcommunity.com/gift](https://steamcornmunity.ru). Both
- * sides are compared after lookalike folding; domains of the same owner
- * (youtube.com and youtu.be, amazon.de and amzn.to) match (see domains.ts). This is a more careful version
- * of YAGPDB's masked-link regex, which flagged any domain-looking link text.
+ * Every markdown link whose visible text shows a domain other than the one
+ * it opens, e.g. [steamcommunity.com/gift](https://steamcornmunity.ru): one
+ * entry per (shown domain, target) pair, across all links in the text. The
+ * shown text is compared after lookalike folding; domains of the same owner
+ * (youtube.com and youtu.be, amazon.de and amzn.to) match (see domains.ts).
+ * A punycode target is never folded into a match: "[amazon.com](аmazon.com)"
+ * with a Cyrillic "а" is a mismatch. This is a more careful version of
+ * YAGPDB's masked-link regex, which flagged any domain-looking link text.
  */
-export function findMaskedLinkMismatch(text: string): MaskedLinkMismatch | null {
+export function findMaskedLinkMismatches(text: string): MaskedLinkMismatch[] {
   const clean = stripInvisible(text);
+  const out: MaskedLinkMismatch[] = [];
   for (const m of clean.matchAll(MASKED_RE)) {
     const shownDomains = domainsInLinkText(m[1]);
     if (shownDomains.length === 0) continue;
     const targetHost = hostOfUrl(m[2]);
     if (!targetHost) continue;
-    const target = foldConfusables(domainToUnicode(targetHost)).replace(/^www\./, '');
+    const target = targetHost.replace(/^www\./, '');
+    const idn = isPunycode(target);
+    const targetVisual = foldConfusables(domainToUnicode(target));
     for (const shown of shownDomains) {
       const shownVisual = foldConfusables(domainToUnicode(shown));
-      if (!sameSite(shownVisual, target)) return { shown, target: targetHost };
+      if (idn) {
+        // Only the exact same IDN written in the text is a match.
+        if (shown === target) continue;
+        out.push({ shown, target: targetHost, idnLookalike: sameSite(shownVisual, targetVisual) });
+      } else if (!sameSite(shownVisual, target)) out.push({ shown, target: targetHost });
     }
   }
-  return null;
+  return out;
+}
+
+/** The first mismatch, or null. */
+export function findMaskedLinkMismatch(text: string): MaskedLinkMismatch | null {
+  return findMaskedLinkMismatches(text)[0] ?? null;
 }

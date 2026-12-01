@@ -1,4 +1,5 @@
 import { test, beforeEach } from 'node:test';
+import { domainToASCII } from 'node:url';
 import assert from 'node:assert/strict';
 import { evaluateMessage, evaluateMemberNames, hitReason, type EvaluateOptions } from './evaluate';
 import { __resetDuplicates } from './duplicates';
@@ -68,6 +69,24 @@ test('masked links: bait gets the full Spam treatment, ordinary mismatches only 
   assert.equal(plain?.alertOnly, true);
   // Same owner: nothing.
   assert.equal(await ruleOf('[youtube.com/watch](https://youtu.be/abc)'), null);
+});
+
+test('masked links: one bait link anywhere keeps the full treatment', async () => {
+  setSettingsForTests({ 'automod.rules.spam.triggers.phishing': false });
+  const hit = await evaluateMessage(
+    '[youtube.com](https://example.org) and [steamcommunity.com](https://steamcornmunity.ru)',
+    opts()
+  );
+  assert.equal(hit?.trigger, 'maskedLinks');
+  assert.ok(!hit?.alertOnly);
+  assert.match(hit!.detail, /steamcornmunity/);
+});
+
+test('masked links: an IDN dressed as the shown site is bait', async () => {
+  const idn = domainToASCII('аmazon.com'); // Cyrillic а
+  const hit = await evaluateMessage(`[amazon.com](https://${idn}/deal)`, opts());
+  assert.equal(hit?.trigger, 'maskedLinks');
+  assert.ok(!hit?.alertOnly);
 });
 
 test('a lookalike target is caught as phishing before the masked check', async () => {

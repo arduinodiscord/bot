@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { domainEntryRefusal, isProtectedHost, registrableDomain, sameSite } from './domains';
+import { domainToASCII } from 'node:url';
 import { findMaskedLinkMismatch } from './links';
 
 const SAME_OWNER: Array<[string, string]> = [
@@ -79,4 +80,17 @@ test('denylist refusals: protected domains, public suffixes, whole shared hostin
   assert.match(domainEntryRefusal('github.io')!, /shared hosting/);
   assert.equal(domainEntryRefusal('mallory.github.io'), null);
   assert.equal(domainEntryRefusal('grabify.link'), null);
+});
+
+test('generic TLDs and IDN lookalikes are not the same owner', () => {
+  for (const host of ['amazon.xyz', 'amazon.bid', 'amazon.tk', 'amazon.top']) {
+    assert.ok(!sameSite('amazon.com', host), host);
+    assert.ok(findMaskedLinkMismatch(`[amazon.com](https://${host}/x)`), host);
+  }
+  assert.ok(!sameSite('google.com', 'google.top'));
+  const idn = domainToASCII('аmazon.com'); // Cyrillic а
+  const hit = findMaskedLinkMismatch(`[amazon.com](https://${idn}/deal)`);
+  assert.ok(hit?.idnLookalike, 'a punycode target is never folded into a match');
+  // The same IDN shown in the text is not a mismatch.
+  assert.equal(findMaskedLinkMismatch(`[${idn}](https://${idn}/x)`), null);
 });
