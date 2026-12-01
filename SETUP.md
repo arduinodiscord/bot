@@ -14,7 +14,7 @@ Step-by-step deployment on a Dockge server.
      - **Server Members Intent** (join/leave and member-update logs, join-raid detection, new-member detection)
      - **Message Content Intent** (tag suggestions, automod, the message edit/delete log, help-post detection)
    - Leave **Presence Intent** off — the bot does not use it.
-   - The bot also uses the non-privileged **Auto Moderation Execution** (Discord AutoMod hits feed the automod Spam rule) and **Direct Messages** (modmail) intents; these need no toggle.
+   - The bot also uses the non-privileged **Auto Moderation Execution** (Discord AutoMod hits can feed the automod Spam rule; off by default) and **Direct Messages** (modmail) intents; these need no toggle.
 4. In the left sidebar → **OAuth2 → URL Generator**:
    - Scopes: `bot`, `applications.commands`
    - Bot permissions:
