@@ -3,7 +3,6 @@ import {
   EmbedBuilder,
   InteractionContextType,
   MessageFlags,
-  PermissionFlagsBits,
 } from 'discord.js';
 import universalEmbed from '../utils/embed';
 import {
@@ -11,8 +10,11 @@ import {
   canMarkSolved,
   describeSolveFailure,
   fetchAskerIds,
+  helpChannelProblem,
   needsStarterLookup,
 } from '../utils/solveThread';
+import { config } from '../utils/config';
+import { isModeratorInteraction } from '../utils/interactionRoles';
 
 export class SolvedCommand extends Command {
   public constructor(context: Command.Context, options: Command.Options) {
@@ -49,9 +51,10 @@ export class SolvedCommand extends Command {
         flags: MessageFlags.Ephemeral,
       });
 
-    const isStaff =
-      interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages) ??
-      false;
+    const isStaff = isModeratorInteraction(interaction);
+    const outside = helpChannelProblem(channel.parentId, isStaff, config.helpChannelIds);
+    if (outside)
+      return interaction.reply({ content: outside, flags: MessageFlags.Ephemeral });
 
     const helper = interaction.options.getUser('helper');
     const embed = new EmbedBuilder(universalEmbed)

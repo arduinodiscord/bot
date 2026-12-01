@@ -32,6 +32,21 @@ export function canMarkSolved(
 }
 
 /**
+ * Members may only solve threads in the configured help channels; elsewhere
+ * (general chat threads, staff threads) only staff can. Returns a refusal or
+ * null.
+ */
+export function helpChannelProblem(
+  parentId: string | null,
+  isStaff: boolean,
+  helpChannelIds: readonly string[]
+): string | null {
+  if (isStaff) return null;
+  if (parentId && helpChannelIds.includes(parentId)) return null;
+  return 'This only works in help posts.';
+}
+
+/**
  * In a text channel, a helper can open a thread from someone else's message,
  * so the asker is the starter message's author rather than the thread owner.
  * True when that (slow) lookup could change the answer for `userId`.

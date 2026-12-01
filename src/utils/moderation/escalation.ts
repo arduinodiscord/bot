@@ -10,6 +10,19 @@ export function escalationDue(activeWarnings: number, threshold: number): boolea
   return threshold > 0 && activeWarnings >= threshold;
 }
 
+/**
+ * Whether an existing timeout (ending at `existingUntil`, ms epoch, or null)
+ * already lasts at least as long as a new one of `durationMs` would. Automatic
+ * escalation then leaves it alone rather than shortening a moderator's timeout.
+ */
+export function existingTimeoutCovers(
+  existingUntil: number | null,
+  now: number,
+  durationMs: number
+): boolean {
+  return existingUntil !== null && existingUntil >= now + durationMs;
+}
+
 /** Oldest warning time that still counts toward escalation. */
 export function escalationWindowStart(now: number, windowDays: number): Date {
   return new Date(now - windowDays * DAY_MS);

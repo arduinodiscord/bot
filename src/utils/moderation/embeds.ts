@@ -6,6 +6,7 @@ import { EMBED_LIMITS } from '../embedLimits';
 export type ModAction =
   | 'warn'
   | 'unwarn'
+  | 'clearwarnings'
   | 'timeout'
   | 'untimeout'
   | 'kick'
@@ -22,6 +23,7 @@ export type ModAction =
 const ACTION_LABEL: Record<string, string> = {
   warn: 'Warning',
   unwarn: 'Warning revoked',
+  clearwarnings: 'Warnings cleared',
   timeout: 'Timeout',
   untimeout: 'Timeout removed',
   kick: 'Kick',
@@ -53,6 +55,7 @@ export const actionLabel = (action: string): string =>
 const ACTION_COLOR: Record<ModAction, number> = {
   warn: 0xf08c00, // amber
   unwarn: 0x2f9e44, // green
+  clearwarnings: 0x2f9e44,
   timeout: 0xf08c00,
   untimeout: 0x2f9e44,
   kick: 0xe8590c, // orange
@@ -125,6 +128,8 @@ export interface HistoryRow {
   reason: string | null;
   revokedAt: Date | null;
   revokedBy: string | null;
+  /** Why it was revoked (/delwarn reason); absent on older rows. */
+  revokeReason?: string | null;
 }
 
 /** Longest reason shown per /warnings entry, so more entries fit. */
@@ -136,7 +141,8 @@ export function formatHistoryRow(row: HistoryRow): string {
   const reason = `> ${clip(row.reason || 'No reason given', HISTORY_REASON_MAX)}`;
   if (!row.revokedAt) return `${head}\n${reason}`;
   const by = row.revokedBy ? ` by <@${row.revokedBy}>` : '';
-  return `~~${head}~~\n${reason}\n*Revoked${by} ${time(row.revokedAt, TimestampStyles.RelativeTime)}*`;
+  const why = row.revokeReason ? `: ${clip(row.revokeReason, HISTORY_REASON_MAX)}` : '';
+  return `~~${head}~~\n${reason}\n*Revoked${by} ${time(row.revokedAt, TimestampStyles.RelativeTime)}${why}*`;
 }
 
 /**

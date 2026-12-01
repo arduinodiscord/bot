@@ -8,7 +8,6 @@ import {
   ButtonStyle,
   EmbedBuilder,
   MessageFlags,
-  PermissionFlagsBits,
   type ButtonInteraction,
 } from 'discord.js';
 import universalEmbed from '../utils/embed';
@@ -17,8 +16,11 @@ import {
   canMarkSolved,
   describeSolveFailure,
   fetchAskerIds,
+  helpChannelProblem,
   needsStarterLookup,
 } from '../utils/solveThread';
+import { config } from '../utils/config';
+import { isModeratorInteraction } from '../utils/interactionRoles';
 import { isHomeGuild } from '../utils/homeGuild';
 
 /** Handles the "Mark Solved" button posted in help threads (forum or text). */
@@ -46,9 +48,10 @@ export class SolvedButtonHandler extends InteractionHandler {
         flags: MessageFlags.Ephemeral,
       });
 
-    const isStaff =
-      interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages) ??
-      false;
+    const isStaff = isModeratorInteraction(interaction);
+    const outside = helpChannelProblem(channel.parentId, isStaff, config.helpChannelIds);
+    if (outside)
+      return interaction.reply({ content: outside, flags: MessageFlags.Ephemeral });
 
     // Checking a text-channel thread's starter message can be slow; acknowledge
     // the click first so Discord's 3s window is never missed.

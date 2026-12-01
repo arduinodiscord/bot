@@ -7,6 +7,9 @@ import {
   recordModAction,
   respond,
 } from '../utils/moderation/actions';
+import { joinReply, recordNote } from '../utils/moderation/outcome';
+import { cancelTempBans } from '../utils/moderation/tempBans';
+import { getPrisma } from '../utils/db';
 
 /** Discord user ids are 17-20 digit snowflakes. */
 const SNOWFLAKE = /^\d{17,20}$/;
@@ -54,20 +57,46 @@ export class UnbanCommand extends Command {
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const ban = await interaction.guild.bans.fetch({ user: userId, force: true }).catch(() => null);
-    if (!ban) return respond(interaction, `\`${userId}\` isn't banned.`);
+    if (!ban) {
+      await this.cancelSchedule(userId, interaction.guild.id);
+      return respond(interaction, `\`${userId}\` isn't banned.`);
+    }
     try {
       await interaction.guild.members.unban(userId, auditReason(interaction.user, reason));
     } catch (error) {
       this.container.logger.warn(`/unban of ${userId} failed:`, error);
       return respond(interaction, `Unbanning \`${userId}\` failed.`);
     }
-    await recordModAction(interaction.client, {
+    const cancelled = await this.cancelSchedule(userId, interaction.guild.id);
+    const recorded = await recordModAction(interaction.client, {
       action: 'unban',
       moderatorId: interaction.user.id,
       targetId: userId,
       reason,
-      extra: ban.reason ? [{ name: 'Original ban reason', value: ban.reason, inline: false }] : [],
+      extra: [
+        ...(ban.reason ? [{ name: 'Original ban reason', value: ban.reason, inline: false }] : []),
+        ...(cancelled ? [{ name: 'Note', value: 'Was a temporary ban; ended early' }] : []),
+      ],
     });
-    return respond(interaction, `Unbanned <@${userId}> (\`${userId}\`).`);
+    return respond(
+      interaction,
+      joinReply(
+        `Unbanned <@${userId}> (\`${userId}\`).`,
+        cancelled && 'Their scheduled unban was cancelled.',
+        recordNote(recorded)
+      )
+    );
+  }
+
+  /** Cancel any scheduled temp-ban unban. Returns whether there was one. */
+  private async cancelSchedule(userId: string, guildId: string): Promise<boolean> {
+    const prisma = getPrisma();
+    if (!prisma) return false;
+    return cancelTempBans(prisma, userId, guildId)
+      .then((count) => count > 0)
+      .catch((error) => {
+        this.container.logger.error(`/unban: cancelling the temp ban of ${userId} failed:`, error);
+        return false;
+      });
   }
 }
