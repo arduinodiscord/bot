@@ -1,6 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hierarchyProblem, revokeProblem, type HierarchyInput } from './hierarchy';
+import { hierarchyProblem, planRevocations, revokeProblem, type HierarchyInput } from './hierarchy';
+
+test('planRevocations skips warnings from people who outrank the revoker', () => {
+  const ctx = { revokerId: 'mod', botId: 'bot', ownerId: 'owner', revokerTop: 5 };
+  const warnings = [
+    { id: 'w1', moderatorId: 'junior' },
+    { id: 'w2', moderatorId: 'senior' },
+    { id: 'w3', moderatorId: 'bot' },
+    { id: 'w4', moderatorId: 'mod' },
+    { id: 'w5', moderatorId: 'left' },
+    { id: 'w6', moderatorId: 'owner' },
+  ];
+  const tops = new Map<string, number | null>([
+    ['junior', 3],
+    ['senior', 9],
+    ['left', null],
+  ]);
+  assert.deepEqual(planRevocations(warnings, ctx, tops), {
+    allowed: ['w1', 'w3', 'w4', 'w5'],
+    skipped: 2,
+  });
+  // The owner may revoke anything.
+  assert.equal(planRevocations(warnings, { ...ctx, revokerId: 'owner' }, tops).skipped, 0);
+});
 
 const base: HierarchyInput = {
   invokerId: 'mod',

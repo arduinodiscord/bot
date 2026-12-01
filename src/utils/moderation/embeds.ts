@@ -6,6 +6,7 @@ import { EMBED_LIMITS } from '../embedLimits';
 export type ModAction =
   | 'warn'
   | 'unwarn'
+  | 'clearwarnings'
   | 'timeout'
   | 'untimeout'
   | 'kick'
@@ -22,6 +23,7 @@ export type ModAction =
 const ACTION_LABEL: Record<string, string> = {
   warn: 'Warning',
   unwarn: 'Warning revoked',
+  clearwarnings: 'Warnings cleared',
   timeout: 'Timeout',
   untimeout: 'Timeout removed',
   kick: 'Kick',
@@ -53,6 +55,7 @@ export const actionLabel = (action: string): string =>
 const ACTION_COLOR: Record<ModAction, number> = {
   warn: 0xf08c00, // amber
   unwarn: 0x2f9e44, // green
+  clearwarnings: 0x2f9e44,
   timeout: 0xf08c00,
   untimeout: 0x2f9e44,
   kick: 0xe8590c, // orange

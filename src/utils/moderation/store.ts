@@ -46,6 +46,32 @@ export function countActiveWarnings(
   });
 }
 
+/** All of a user's active (non-revoked) warnings, any age. */
+export function fetchActiveWarnings(
+  prisma: PrismaClient,
+  targetId: string
+): Promise<{ id: string; moderatorId: string }[]> {
+  return prisma.moderationAction.findMany({
+    where: { targetId, action: 'warn', revokedAt: null },
+    select: { id: true, moderatorId: true },
+  });
+}
+
+/** Revoke several warnings at once (skipping any already revoked). Returns how many changed. */
+export async function revokeWarnings(
+  prisma: PrismaClient,
+  ids: readonly string[],
+  revokedBy: string,
+  reason: string | null
+): Promise<number> {
+  if (ids.length === 0) return 0;
+  const result = await prisma.moderationAction.updateMany({
+    where: { id: { in: [...ids] }, action: 'warn', revokedAt: null },
+    data: { revokedAt: new Date(), revokedBy, revokeReason: reason },
+  });
+  return result.count;
+}
+
 /** A warning id as typed: the 8-character short form or the full UUID. */
 export const WARNING_ID_PATTERN = /^[0-9a-f-]{6,36}$/i;
 

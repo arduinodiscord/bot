@@ -65,6 +65,30 @@ export async function checkHierarchy(
 }
 
 /**
+ * Split a user's warnings into the ones `revokerId` may revoke and the number
+ * they may not (same rule as /delwarn, applied per warning). `issuerTops`
+ * maps each issuer id to their highest role position, or null if they left.
+ */
+export function planRevocations(
+  warnings: readonly { id: string; moderatorId: string }[],
+  ctx: { revokerId: string; botId: string; ownerId: string; revokerTop: number },
+  issuerTops: ReadonlyMap<string, number | null>
+): { allowed: string[]; skipped: number } {
+  const allowed: string[] = [];
+  let skipped = 0;
+  for (const warning of warnings) {
+    const problem = revokeProblem({
+      ...ctx,
+      issuerId: warning.moderatorId,
+      issuerTop: issuerTops.get(warning.moderatorId) ?? null,
+    });
+    if (problem) skipped++;
+    else allowed.push(warning.id);
+  }
+  return { allowed, skipped };
+}
+
+/**
  * Whether a moderator may revoke a warning someone else issued. Refuses when
  * the issuer is still a member whose highest role is at or above the revoker's
  * (unless the revoker owns the server), so a junior moderator can't quietly
