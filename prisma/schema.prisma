@@ -84,6 +84,8 @@ model ModerationAction {
   reason      String?   @db.VarChar
   revokedAt   DateTime? @db.Timestamptz(6)
   revokedBy   String?   @db.VarChar
+  /// Why the warning was revoked (/delwarn reason), if one was given.
+  revokeReason String?  @db.VarChar
 
   @@index([targetId, time])
 }

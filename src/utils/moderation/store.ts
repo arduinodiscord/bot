@@ -12,6 +12,7 @@ const HISTORY_SELECT = {
   reason: true,
   revokedAt: true,
   revokedBy: true,
+  revokeReason: true,
 } as const;
 
 /** A user's moderation history, newest first, with totals. */
@@ -63,15 +64,17 @@ export function findWarnings(
 /**
  * Mark a warning revoked. Only succeeds if it isn't already revoked, so two
  * moderators revoking at once can't both "win". Returns whether it changed.
+ * The optional reason is kept on the row and shown in /warnings.
  */
 export async function revokeWarning(
   prisma: PrismaClient,
   id: string,
-  revokedBy: string
+  revokedBy: string,
+  reason: string | null = null
 ): Promise<boolean> {
   const result = await prisma.moderationAction.updateMany({
     where: { id, action: 'warn', revokedAt: null },
-    data: { revokedAt: new Date(), revokedBy },
+    data: { revokedAt: new Date(), revokedBy, revokeReason: reason },
   });
   return result.count > 0;
 }

@@ -68,6 +68,11 @@ test('history rows show the short id, label and revocation', () => {
   const revoked = formatHistoryRow(row(2, { revokedAt: new Date(), revokedBy: '999' }));
   assert.match(revoked, /^~~/);
   assert.match(revoked, /Revoked by <@999>/);
+  assert.doesNotMatch(revoked, /:\s*\*$/);
+  const withReason = formatHistoryRow(
+    row(4, { revokedAt: new Date(), revokedBy: '999', revokeReason: 'issued by mistake' })
+  );
+  assert.match(withReason, /Revoked by <@999> .*: issued by mistake\*$/);
   assert.match(formatHistoryRow(row(3, { action: 'confirmscam' })), /Confirmed scam \(automod\)/);
 });
 

@@ -125,6 +125,8 @@ export interface HistoryRow {
   reason: string | null;
   revokedAt: Date | null;
   revokedBy: string | null;
+  /** Why it was revoked (/delwarn reason); absent on older rows. */
+  revokeReason?: string | null;
 }
 
 /** Longest reason shown per /warnings entry, so more entries fit. */
@@ -136,7 +138,8 @@ export function formatHistoryRow(row: HistoryRow): string {
   const reason = `> ${clip(row.reason || 'No reason given', HISTORY_REASON_MAX)}`;
   if (!row.revokedAt) return `${head}\n${reason}`;
   const by = row.revokedBy ? ` by <@${row.revokedBy}>` : '';
-  return `~~${head}~~\n${reason}\n*Revoked${by} ${time(row.revokedAt, TimestampStyles.RelativeTime)}*`;
+  const why = row.revokeReason ? `: ${clip(row.revokeReason, HISTORY_REASON_MAX)}` : '';
+  return `~~${head}~~\n${reason}\n*Revoked${by} ${time(row.revokedAt, TimestampStyles.RelativeTime)}${why}*`;
 }
 
 /**
