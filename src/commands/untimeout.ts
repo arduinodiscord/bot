@@ -12,11 +12,16 @@ import { joinReply, recordNote } from '../utils/moderation/outcome';
 
 /** /untimeout: lift a member's timeout early. */
 export class UntimeoutCommand extends Command {
-  public constructor(context: Command.Context, options: Command.Options) {
+  /** `alias` lets a subclass register the same command under another name (/unmute). */
+  public constructor(
+    context: Command.Context,
+    options: Command.Options,
+    alias?: { name: string; description: string }
+  ) {
     super(context, {
       ...options,
-      name: 'untimeout',
-      description: "Remove a member's timeout.",
+      name: alias?.name ?? 'untimeout',
+      description: alias?.description ?? "Remove a member's timeout.",
     });
   }
 

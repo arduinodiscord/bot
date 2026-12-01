@@ -26,11 +26,16 @@ import {
 
 /** /timeout: time a member out for a typed or suggested duration (max 28 days). */
 export class TimeoutCommand extends Command {
-  public constructor(context: Command.Context, options: Command.Options) {
+  /** `alias` lets a subclass register the same command under another name (/mute). */
+  public constructor(
+    context: Command.Context,
+    options: Command.Options,
+    alias?: { name: string; description: string }
+  ) {
     super(context, {
       ...options,
-      name: 'timeout',
-      description: 'Time out a member (max 28 days).',
+      name: alias?.name ?? 'timeout',
+      description: alias?.description ?? 'Time out a member (max 28 days).',
     });
   }
 
