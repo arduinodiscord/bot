@@ -208,7 +208,7 @@ export const SETTINGS = {
   // One place to say who is who; every feature reads these.
   'roles.helperRoleIds': snowflakes({
     description:
-      'Helper roles (e.g. Helper, Trusted). They skip the text spam checks (their images are still checked), never get tag suggestions, and can use Request more info. Never add a self-assignable role.',
+      'Helper roles (e.g. Helper, Trusted). They skip the text rules (except phishing and denylisted links) and the flooding and cross-channel checks; their images are still checked. They never get tag suggestions and can use Request more info. Never add a self-assignable role.',
     // The old automod-immune list usually held helper/Trusted roles: import it
     // as helpers. Moderator status (modmail access, full immunity) is granted
     // on purpose, not by an old env var.
