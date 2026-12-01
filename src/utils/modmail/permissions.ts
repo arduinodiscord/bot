@@ -5,6 +5,8 @@ import { config } from '../config';
 export interface StaffCheckInput {
   /** Whether the member has Moderate Members (Administrator implies it). */
   hasModerateMembers: boolean;
+  /** Whether the member has Manage Messages: a moderator everywhere else too. */
+  hasManageMessages?: boolean;
   /** The member's role ids. */
   roleIds: readonly string[];
   /** Roles configured as moderators (roles.moderatorRoleIds). */
@@ -16,7 +18,7 @@ export interface StaffCheckInput {
  * qualifies, as does holding any configured staff role.
  */
 export function isModmailStaff(input: StaffCheckInput): boolean {
-  if (input.hasModerateMembers) return true;
+  if (input.hasModerateMembers || input.hasManageMessages) return true;
   return input.roleIds.some((id) => input.staffRoleIds.includes(id));
 }
 
@@ -28,6 +30,8 @@ export interface RoleVisibility {
   canView: boolean;
   /** Has Moderate Members (Administrator implies it). */
   hasModerateMembers: boolean;
+  /** Has Manage Messages (moderators). */
+  hasManageMessages?: boolean;
   /** The bot's own managed role, which is expected to see everything. */
   isOwnBotRole?: boolean;
 }
@@ -43,7 +47,14 @@ export function nonStaffViewers(
   everyoneId: string
 ): string[] {
   return roles
-    .filter((r) => r.canView && !r.isOwnBotRole && !r.hasModerateMembers && !moderatorRoleIds.includes(r.id))
+    .filter(
+      (r) =>
+        r.canView &&
+        !r.isOwnBotRole &&
+        !r.hasModerateMembers &&
+        !r.hasManageMessages &&
+        !moderatorRoleIds.includes(r.id)
+    )
     .map((r) => (r.id === everyoneId ? '@everyone' : r.name));
 }
 
@@ -56,6 +67,8 @@ export function interactionIsStaff(interaction: Interaction): boolean {
   return isModmailStaff({
     hasModerateMembers:
       interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers) ?? false,
+    hasManageMessages:
+      interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages) ?? false,
     roleIds: [...interaction.member.roles.cache.keys()],
     staffRoleIds: config.moderatorRoleIds,
   });

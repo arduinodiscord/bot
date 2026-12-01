@@ -16,6 +16,11 @@ test('a configured staff role grants access without Moderate Members', () => {
 test('everyone else is refused, including when no staff roles are configured', () => {
   assert.equal(isModmailStaff({ hasModerateMembers: false, roleIds: ['helper'], staffRoleIds: ['support'] }), false);
   assert.equal(isModmailStaff({ hasModerateMembers: false, roleIds: ['helper'], staffRoleIds: [] }), false);
+  // Manage Messages makes someone a moderator everywhere, modmail included.
+  assert.equal(
+    isModmailStaff({ hasModerateMembers: false, hasManageMessages: true, roleIds: [], staffRoleIds: [] }),
+    true
+  );
 });
 
 test('visibility check flags @everyone and non-staff roles that can view, nothing else', () => {

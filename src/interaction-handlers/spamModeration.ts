@@ -44,7 +44,8 @@ const REQUIRED_PERMISSION: Record<string, { flag: bigint; name: string }> = {
   confirm: { flag: PermissionFlagsBits.ModerateMembers, name: 'Timeout Members' },
   timeout: { flag: PermissionFlagsBits.ModerateMembers, name: 'Timeout Members' },
   delete: { flag: PermissionFlagsBits.ManageMessages, name: 'Manage Messages' },
-  dismiss: { flag: PermissionFlagsBits.ManageMessages, name: 'Manage Messages' },
+  // Not spam lifts the bot's timeouts and edits the blocklist: same bar as Time out.
+  dismiss: { flag: PermissionFlagsBits.ModerateMembers, name: 'Timeout Members' },
 };
 
 /** Buttons that only make sense for an image (they blocklist it). */
@@ -229,9 +230,15 @@ export class SpamModerationHandler extends InteractionHandler {
         if (id === incident.userId || (await alertTargetProblem(guild, moderator.id, id)) === null) targets.push(id);
         else skipped++;
       }
+    // Accounts the action actually succeeded on: only these are recorded.
+    const succeeded: string[] = [];
     const count = async (fn: (id: string) => Promise<boolean>) => {
       let ok = 0;
-      for (const id of targets) if (await fn(id)) ok++;
+      for (const id of targets)
+        if (await fn(id)) {
+          ok++;
+          succeeded.push(id);
+        }
       return ok;
     };
     const many = targets.length > 1;
@@ -251,7 +258,7 @@ export class SpamModerationHandler extends InteractionHandler {
           summary: `Confirmed spam. Deleted ${deleted} message(s). ${
             timedOut > 0 ? `Timed out ${who(timedOut)}.` : '**Could not** time out the user.'
           }${blocklisted}${skippedNote}`,
-          targets,
+          targets: succeeded,
         };
       }
       case 'timeout': {
@@ -261,7 +268,7 @@ export class SpamModerationHandler extends InteractionHandler {
             ok > 0
               ? `Timed out ${who(ok)}.${skippedNote}`
               : `Could not time out the user. Check the bot's role position and permissions.${skippedNote}`,
-          targets,
+          targets: succeeded,
         };
       }
       case 'ban': {
@@ -272,7 +279,7 @@ export class SpamModerationHandler extends InteractionHandler {
             ok > 0
               ? `Banned ${who(ok)} and deleted their messages from the last 24 hours.${skippedNote}`
               : `Could not ban the user. Check the bot's role position and permissions.${skippedNote}`,
-          targets,
+          targets: succeeded,
         };
       }
       case 'delete': {
@@ -299,7 +306,7 @@ export class SpamModerationHandler extends InteractionHandler {
               ? `The image is blocklisted as a scam${learned ? ' and its text was added to the scam filter' : ''}.`
               : 'The image could not be fingerprinted, so it was not blocklisted.'
           }${skippedNote}`,
-          targets,
+          targets: succeeded,
         };
       }
       case 'dismiss': {

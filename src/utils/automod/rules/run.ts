@@ -5,6 +5,7 @@ import { getInviteUses } from '../../inviteCache';
 import { isAutomodImmune } from '../console';
 import { enforceHit } from './enforce';
 import { evaluateMemberNames, evaluateMessage } from './evaluate';
+import { isHelper } from '../../roles';
 import type { InviteContext } from './invites';
 import { loadFilters } from '../filters';
 import { startPhishingListRefresh } from './phishingList';
@@ -36,8 +37,8 @@ export const rulesActive = (): boolean => automodRulesConfig.enabled && Boolean(
 
 /**
  * The member a rule acts on, or null when the rules must not run for this
- * author: staff (Manage Messages) and automod.immuneRoleIds holders are
- * exempt. `undefined` member (couldn't fetch) still runs; deletes work without it.
+ * author: moderators (Manage Messages or roles.moderatorRoleIds) are exempt.
+ * Helpers are handled in runRules: only dangerous links apply to them. `undefined` member (couldn't fetch) still runs; deletes work without it.
  */
 async function resolveMember(message: Message<true>): Promise<{ member: GuildMember | null } | null> {
   const member = message.member ?? (await message.guild.members.fetch(message.author.id).catch(() => null));
@@ -84,16 +85,22 @@ export async function runRulesOnMessage(message: Message<true>, edited: boolean)
     member?.permissionsIn(message.channelId).has(PermissionFlagsBits.MentionEveryone)
   );
 
+  // Helpers are exempt from the text rules except dangerous links: a hijacked
+  // helper account posting a phishing link must still be stopped.
+  const helper = Boolean(member && isHelper(member));
+
   const text = ruleText(message);
   const hit = await evaluateMessage(text, {
     edited,
     canMentionEveryone,
-    duplicate: edited
-      ? undefined
-      : { userId: message.author.id, channelId: message.channelId, messageId: message.id, now: Date.now() },
+    duplicate:
+      edited || helper
+        ? undefined
+        : { userId: message.author.id, channelId: message.channelId, messageId: message.id, now: Date.now() },
     inviteContext: () => homeInviteContext(message.guild),
   });
   if (!hit) return;
+  if (helper && !(hit.rule === 'spam' && (hit.trigger === 'phishing' || hit.trigger === 'denylist'))) return;
   await enforceHit({ guild: message.guild, userId: message.author.id, member, message, excerpt: text }, hit);
 }
 

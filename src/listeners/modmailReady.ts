@@ -130,6 +130,7 @@ export class ModmailReadyListener extends Listener {
           name: role.name,
           canView: channel.permissionsFor(role).has(P.ViewChannel),
           hasModerateMembers: role.permissions.has(P.ModerateMembers),
+          hasManageMessages: role.permissions.has(P.ManageMessages),
           isOwnBotRole: role.tags?.botId === client.user.id,
         })),
         config.moderatorRoleIds,

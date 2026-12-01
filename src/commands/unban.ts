@@ -1,5 +1,11 @@
 import { ApplicationCommandRegistry, Command } from '@sapphire/framework';
-import { InteractionContextType, MessageFlags, PermissionFlagsBits } from 'discord.js';
+import {
+  DiscordAPIError,
+  InteractionContextType,
+  MessageFlags,
+  PermissionFlagsBits,
+  RESTJSONErrorCodes,
+} from 'discord.js';
 import {
   REASON_MAX,
   auditReason,
@@ -64,6 +70,11 @@ export class UnbanCommand extends Command {
     try {
       await interaction.guild.members.unban(userId, auditReason(interaction.user, reason));
     } catch (error) {
+      // The ban was lifted in the meantime (e.g. a temporary ban just ran out).
+      if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownBan) {
+        await this.cancelSchedule(userId, interaction.guild.id);
+        return respond(interaction, `\`${userId}\` isn't banned any more (it was lifted a moment ago).`);
+      }
       this.container.logger.warn(`/unban of ${userId} failed:`, error);
       return respond(interaction, `Unbanning \`${userId}\` failed.`);
     }

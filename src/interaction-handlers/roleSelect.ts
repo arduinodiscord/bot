@@ -87,9 +87,10 @@ export class RoleSelectHandler extends InteractionHandler {
     // Never hand out a role with staff powers, whatever the settings say: a
     // wrong id here would let any member give themselves that role.
     const role = interaction.guild?.roles.cache.get(toggle.roleId);
-    if (!role || role.managed || role.permissions.any(DANGEROUS_PERMISSIONS)) {
+    const privileged = [...config.helperRoleIds, ...config.moderatorRoleIds, ...config.managerRoleIds];
+    if (!role || role.managed || role.permissions.any(DANGEROUS_PERMISSIONS) || privileged.includes(role.id)) {
       this.container.logger.warn(
-        `Role select: refusing to toggle role ${toggle.roleId} (missing, managed, or it carries moderation/admin permissions).`
+        `Role select: refusing to toggle role ${toggle.roleId} (missing, managed, a helper/moderator/manager role, or it carries moderation/admin permissions).`
       );
       return interaction.reply({
         content: "This button isn't set up correctly. Please tell a moderator.",

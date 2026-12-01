@@ -110,9 +110,10 @@ export class AutomodRuleModerationHandler extends InteractionHandler {
           ? await interaction.channel?.messages.fetch(parsed.alertMessageId).catch(() => null) ?? null
           : null;
       } else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-      const summary = await this.apply(interaction, parsed.action, incident);
+      const { summary, acted } = await this.apply(interaction, parsed.action, incident);
       const logged = parsed.action === 'banconfirm' ? 'ban' : parsed.action;
-      await logModerationAction(interaction.user.id, incident.userId, `automod-rule-${logged}`, hitReason(incident.hit));
+      if (acted)
+        await logModerationAction(interaction.user.id, incident.userId, `automod-rule-${logged}`, hitReason(incident.hit));
       if (alert) await this.resolveAlert(alert, interaction.user.id, summary);
       return interaction.editReply({ content: summary });
     } catch (error) {
@@ -125,18 +126,33 @@ export class AutomodRuleModerationHandler extends InteractionHandler {
     }
   }
 
-  private async apply(interaction: ButtonInteraction, action: string, incident: RuleIncident): Promise<string> {
+  /** Carry out a button's action; `acted` is false when it failed (then nothing is recorded). */
+  private async apply(
+    interaction: ButtonInteraction,
+    action: string,
+    incident: RuleIncident
+  ): Promise<{ summary: string; acted: boolean }> {
     const guild = interaction.guild!;
     const moderator = interaction.user;
     switch (action) {
-      case 'timeout':
-        return (await timeoutMember(guild, incident.userId, `Automod review by ${moderator.tag}`))
-          ? 'Timed out the user.'
-          : "Could not time out the user. Check the bot's role position and permissions.";
-      case 'banconfirm':
-        return (await banMember(guild, incident.userId, `Automod review by ${moderator.tag}`))
-          ? 'Banned the user and deleted their messages from the last 24 hours.'
-          : "Could not ban the user. Check the bot's role position and permissions.";
+      case 'timeout': {
+        const acted = await timeoutMember(guild, incident.userId, `Automod review by ${moderator.tag}`);
+        return {
+          acted,
+          summary: acted
+            ? 'Timed out the user.'
+            : "Could not time out the user. Check the bot's role position and permissions.",
+        };
+      }
+      case 'banconfirm': {
+        const acted = await banMember(guild, incident.userId, `Automod review by ${moderator.tag}`);
+        return {
+          acted,
+          summary: acted
+            ? 'Banned the user and deleted their messages from the last 24 hours.'
+            : "Could not ban the user. Check the bot's role position and permissions.",
+        };
+      }
       case 'dismiss': {
         const parts = ['Marked as not a violation.'];
         if (incident.violationId && (await revokeViolation(incident.userId, incident.violationId)))
@@ -155,10 +171,10 @@ export class AutomodRuleModerationHandler extends InteractionHandler {
         if (incident.messageId) parts.push('Deleted messages cannot be restored.');
         if (incident.hit.rule === 'words' || incident.hit.trigger === 'denylist')
           parts.push('If the list entry is wrong, remove it with `/automod filter remove`.');
-        return parts.join(' ');
+        return { summary: parts.join(' '), acted: true };
       }
       default:
-        return 'Unknown action.';
+        return { summary: 'Unknown action.', acted: false };
     }
   }
 

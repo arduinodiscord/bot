@@ -5,7 +5,7 @@ import { config } from './config';
  * Who is who, in one place. Every feature asks these instead of keeping its
  * own role list:
  * - moderator: Manage Messages, or a role in roles.moderatorRoleIds. Fully
- *   exempt from automod; modmail staff.
+ *   exempt from automod; modmail staff (as is anyone with Moderate Members).
  * - helper: a moderator, or a role in roles.helperRoleIds. Exempt from the
  *   text spam checks (images are still checked, since a hijacked helper
  *   account is part of the raid pattern); never shown suggestions.

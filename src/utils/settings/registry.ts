@@ -209,12 +209,15 @@ export const SETTINGS = {
   'roles.helperRoleIds': snowflakes({
     description:
       'Helper roles (Helper, Trusted, ...). Exempt from the text spam checks (their images are still checked), never shown suggestions, can use "Request more info". Not self-assignable roles.',
-    env: ['SUGGEST_IMMUNE_ROLE_IDS', 'REQUEST_INFO_ROLE_IDS'],
+    // The old automod-immune list usually held helper/Trusted roles: import it
+    // as helpers. Moderator status (modmail access, full immunity) is granted
+    // on purpose, not by an old env var.
+    env: ['SUGGEST_IMMUNE_ROLE_IDS', 'REQUEST_INFO_ROLE_IDS', 'AUTOMOD_IMMUNE_ROLE_IDS'],
   }),
   'roles.moderatorRoleIds': snowflakes({
     description:
       'Moderator roles. Fully exempt from automod and treated as modmail staff. Members with Manage Messages count as moderators anyway.',
-    env: ['AUTOMOD_IMMUNE_ROLE_IDS', 'MODMAIL_STAFF_ROLE_IDS'],
+    env: 'MODMAIL_STAFF_ROLE_IDS',
   }),
   'roles.managerRoleIds': snowflakes({
     description: 'Community manager roles, allowed to change bot settings with /settings. Members with Manage Server always can.',
@@ -782,6 +785,7 @@ export const SETTINGS = {
   }),
   'modmail.retentionDays': int({
     default: 365,
+    min: 30,
     max: 3650,
     description: 'Closed tickets and their transcripts are deleted after this many days.',
     env: 'MODMAIL_RETENTION_DAYS',
