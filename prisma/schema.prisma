@@ -206,6 +206,7 @@ enum SettingChangeSource {
   cli
   dashboard
   import
+  discord
 }
 
 /// Append-only history of setting changes. null old/new value = the default.

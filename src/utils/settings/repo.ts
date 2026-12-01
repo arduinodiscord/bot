@@ -12,7 +12,8 @@ import { isDefaultValue, valuesEqual } from './values';
 /** Postgres NOTIFY channel the bot LISTENs on; the payload is the changed key (or `*`). */
 export const SETTINGS_CHANNEL = 'bot_settings_changed';
 
-export type ChangeSource = 'cli' | 'dashboard' | 'import';
+/** Where a change came from; 'discord' = the /settings command (changedBy is the user id). */
+export type ChangeSource = 'cli' | 'dashboard' | 'import' | 'discord';
 
 export interface SettingRow {
   key: string;
