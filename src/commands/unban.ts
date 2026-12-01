@@ -58,7 +58,7 @@ export class UnbanCommand extends Command {
 
     const userId = interaction.options.getString('user_id', true).trim();
     if (!SNOWFLAKE.test(userId))
-      return respond(interaction, "That isn't a user ID. Right-click the user (with Developer Mode on) and Copy User ID.");
+      return respond(interaction, "That isn't a user ID. Turn on Developer Mode, right-click the user and pick Copy User ID.");
     const reason = interaction.options.getString('reason');
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -76,7 +76,7 @@ export class UnbanCommand extends Command {
         return respond(interaction, `\`${userId}\` isn't banned any more (it was lifted a moment ago).`);
       }
       this.container.logger.warn(`/unban of ${userId} failed:`, error);
-      return respond(interaction, `Unbanning \`${userId}\` failed.`);
+      return respond(interaction, `Unbanning \`${userId}\` failed. Check my Ban Members permission.`);
     }
     const cancelled = await this.cancelSchedule(userId, interaction.guild.id);
     const recorded = await recordModAction(interaction.client, {
@@ -86,14 +86,14 @@ export class UnbanCommand extends Command {
       reason,
       extra: [
         ...(ban.reason ? [{ name: 'Original ban reason', value: ban.reason, inline: false }] : []),
-        ...(cancelled ? [{ name: 'Note', value: 'Was a temporary ban; ended early' }] : []),
+        ...(cancelled ? [{ name: 'Note', value: 'Temporary ban, ended early' }] : []),
       ],
     });
     return respond(
       interaction,
       joinReply(
         `Unbanned <@${userId}> (\`${userId}\`).`,
-        cancelled && 'Their scheduled unban was cancelled.',
+        cancelled && 'It was a temporary ban, so its scheduled end was cancelled.',
         recordNote(recorded)
       )
     );

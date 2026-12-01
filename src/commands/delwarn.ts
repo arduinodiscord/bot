@@ -54,7 +54,7 @@ export class DelwarnCommand extends Command {
     const denied = missingPermission(
       interaction,
       PermissionFlagsBits.ModerateMembers,
-      'Moderate Members',
+      'Timeout Members',
       false
     );
     if (denied) return respond(interaction, denied);
@@ -84,7 +84,7 @@ export class DelwarnCommand extends Command {
       // Same rank rules as /warn: you can't clear a warning for someone at or
       // above you, nor undo a warning issued by someone who outranks you.
       if (!interaction.inCachedGuild())
-        return respond(interaction, 'This only works inside the server.');
+        return respond(interaction, 'This only works in the server.');
       const { guild, member: invoker } = interaction;
       // Only "Unknown Member" means they left; any other lookup failure must
       // not skip the rank checks.
@@ -127,7 +127,7 @@ export class DelwarnCommand extends Command {
       );
     } catch (error) {
       this.container.logger.error('/delwarn failed:', error);
-      return respond(interaction, 'Could not revoke the warning. Try again in a moment.');
+      return respond(interaction, "Couldn't revoke the warning. Try again in a moment.");
     }
   }
 }

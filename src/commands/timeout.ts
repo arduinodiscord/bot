@@ -35,7 +35,7 @@ export class TimeoutCommand extends Command {
     super(context, {
       ...options,
       name: alias?.name ?? 'timeout',
-      description: alias?.description ?? 'Time out a member (max 28 days).',
+      description: alias?.description ?? 'Time out a member (up to 28 days).',
     });
   }
 
@@ -52,7 +52,7 @@ export class TimeoutCommand extends Command {
         .addStringOption((option) =>
           option
             .setName('duration')
-            .setDescription('How long, e.g. 10m, 1h, 1d, 1h30m; a plain number is minutes (max 28d)')
+            .setDescription('How long, e.g. 10m, 1h, 1d or 1h30m. A plain number is minutes. Up to 28d.')
             .setMaxLength(32)
             .setAutocomplete(true)
             .setRequired(true)
@@ -81,7 +81,7 @@ export class TimeoutCommand extends Command {
 
   public override async chatInputRun(interaction: Command.ChatInputCommandInteraction) {
     if (!interaction.inCachedGuild()) return respond(interaction, 'This only works in the server.');
-    const denied = missingPermission(interaction, PermissionFlagsBits.ModerateMembers, 'Moderate Members');
+    const denied = missingPermission(interaction, PermissionFlagsBits.ModerateMembers, 'Timeout Members');
     if (denied) return respond(interaction, denied);
 
     const user = interaction.options.getUser('user', true);
@@ -95,7 +95,7 @@ export class TimeoutCommand extends Command {
     if ('error' in target) return respond(interaction, target.error);
     const member = target.member!;
     if (!member.moderatable)
-      return respond(interaction, "I can't time them out (they may be an administrator, or outrank me).");
+      return respond(interaction, "I can't time them out: they may be an administrator, or their highest role is above mine.");
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const duration = formatDuration(parsed.ms);
@@ -108,7 +108,7 @@ export class TimeoutCommand extends Command {
       await member.timeout(parsed.ms, auditReason(interaction.user, reason));
     } catch (error) {
       this.container.logger.warn(`/timeout of ${user.id} failed:`, error);
-      return respond(interaction, `Timing out <@${user.id}> failed. Check my permissions and role position.`);
+      return respond(interaction, `Timing out <@${user.id}> failed. Check my Timeout Members permission and role position.`);
     }
 
     const recorded = await recordModAction(interaction.client, {

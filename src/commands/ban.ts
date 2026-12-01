@@ -48,7 +48,7 @@ export class BanCommand extends Command {
     super(context, {
       ...options,
       name: 'ban',
-      description: 'Ban a user (works by ID for users not in the server).',
+      description: 'Ban a user, optionally for a set time. Works by ID for users not in the server.',
     });
   }
 
@@ -75,13 +75,13 @@ export class BanCommand extends Command {
         .addStringOption((option) =>
           option
             .setName('duration')
-            .setDescription('Make it temporary, e.g. 12h, 7d, 2w (max 365d). Leave out for a permanent ban.')
+            .setDescription('Make it temporary, e.g. 12h, 7d or 2w (up to 365d). Leave empty for a permanent ban.')
             .setMaxLength(32)
         )
         .addIntegerOption((option) =>
           option
             .setName('delete_messages')
-            .setDescription("How much of their recent messages to delete (default: none)")
+            .setDescription('How much of their recent message history to delete (default: none)')
             .addChoices(...DELETE_CHOICES)
         )
     );
@@ -113,7 +113,7 @@ export class BanCommand extends Command {
     const target = await resolveTarget(interaction, user, { botActs: true, requireMember: false });
     if ('error' in target) return respond(interaction, target.error);
     if (target.member && !target.member.bannable)
-      return respond(interaction, "I can't ban them (they may outrank me).");
+      return respond(interaction, "I can't ban them: their highest role is above mine. Move my role higher.");
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const guildId = interaction.guild.id;
@@ -141,7 +141,7 @@ export class BanCommand extends Command {
       this.container.logger.warn(`/ban of ${user.id} failed:`, error);
       return respond(
         interaction,
-        `Banning <@${user.id}> failed.${delivered ? ' They may already have received the ban DM.' : ''}`
+        `Banning <@${user.id}> failed. Check my Ban Members permission and role position.${delivered ? ' They may already have received the ban DM.' : ''}`
       );
     }
 
@@ -178,7 +178,7 @@ export class BanCommand extends Command {
       } catch (error) {
         this.container.logger.error(`/ban: scheduling the unban of ${user.id} failed:`, error);
         if (unbanAt)
-          scheduleNote = `Saving the unban time failed, so they will NOT be unbanned automatically. Unban them by hand ${endsAt(unbanAt)}.`;
+          scheduleNote = `Saving the unban time failed, so they will **not** be unbanned automatically. Unban them with /unban ${endsAt(unbanAt)}.`;
       }
     }
 

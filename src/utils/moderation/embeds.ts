@@ -114,7 +114,7 @@ export function buildModActionEmbed(entry: ModActionEntry): APIEmbed {
     color: ACTION_COLOR[entry.action],
     title: actionLabel(entry.action),
     fields,
-    ...(entry.recordId ? { footer: { text: `Record ${shortId(entry.recordId)}` } } : {}),
+    ...(entry.recordId ? { footer: { text: `Case ${shortId(entry.recordId)}` } } : {}),
     timestamp: (entry.at ?? new Date()).toISOString(),
   };
 }
@@ -170,7 +170,7 @@ export function buildHistoryEmbed(
   let description =
     blocks.length > 0 ? blocks.join('\n\n') : 'No moderation history.';
   if (hidden > 0)
-    description += `\n\n*…and ${hidden} older record${hidden === 1 ? '' : 's'} not shown.*`;
+    description += `\n\n*…and ${hidden} older case${hidden === 1 ? '' : 's'} not shown.*`;
 
   return {
     ...universalEmbed,
@@ -179,10 +179,10 @@ export function buildHistoryEmbed(
     fields: [
       { name: 'User', value: `<@${user.id}> \`${user.id}\``, inline: true },
       { name: 'Active warnings', value: String(activeWarnings), inline: true },
-      { name: 'Total records', value: String(total), inline: true },
+      { name: 'Total cases', value: String(total), inline: true },
     ],
     footer: {
-      text: 'Records are kept for 1 year. Revoke a warning with /delwarn <id>.',
+      text: 'Cases are kept for 1 year. Revoke a warning with /delwarn.',
     },
   };
 }
