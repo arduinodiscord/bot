@@ -195,8 +195,8 @@ Type `/` in your server — the bot's commands should appear:
 | `/solved [helper]` | thread owner, staff | Mark a help thread solved, credit the helper, archive it |
 | `/openposts` | everyone (ephemeral) | Digest of open help posts, oldest-waiting first |
 | `/ping`, `/about` | everyone | Health check / bot info |
-| Moderation: `/warn`, `/warnings`, `/delwarn`, `/timeout`, `/untimeout` | Moderate Members | Warnings and timeouts, logged to the mod-action log |
-| Moderation: `/kick` · `/ban`, `/unban` · `/purge` | Kick Members · Ban Members · Manage Messages | Remove members, bulk-delete recent messages |
+| Moderation: `/warn`, `/warnings`, `/delwarn`, `/clearwarnings`, `/reason`, `/timeout` (`/mute`), `/untimeout` (`/unmute`) | Moderate Members | Warnings, case reasons and timeouts, logged to the mod-action log |
+| Moderation: `/kick` · `/ban` (optionally temporary), `/unban` · `/purge` | Kick Members · Ban Members · Manage Messages | Remove members, bulk-delete recent messages. Bans, kicks and timeouts done with Discord's own tools are recorded too (needs View Audit Log) |
 | `/automod` | Manage Server | Edit the banned-word list, website denylist and invite allowlist; show rule status |
 | Modmail: `/reply`, `/areply`, `/note`, `/snippet`, `/close`, `/block`, `/unblock`, `/contact` | Moderate Members | Answer and manage modmail tickets (inside a ticket thread) |
 | `/say` | Manage Server | Send a custom embed as the bot. `description` and field values take a literal `\n` for a line break. `fields` format: `Name::Value \| Name::Value` (e.g. `Rules::Be nice \| Help::Ask in #help`) |

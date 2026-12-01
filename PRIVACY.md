@@ -42,7 +42,7 @@ The bot may also use your account age and the date you joined the server when ju
 
 ### Moderation
 
-Moderators can warn, time out, kick, ban, and unban members, and bulk-delete messages, through the bot's commands. When you are warned, timed out, kicked, or banned, the bot tries to send you a direct message saying so, with the reason. Each action is recorded (see below) and posted to a private moderator channel inside Discord.
+Moderators can warn, time out, kick, ban (permanently or for a set time), and unban members, and bulk-delete messages, through the bot's commands. When you are warned, timed out, kicked, or banned, the bot tries to send you a direct message saying so, with the reason (and, for a temporary ban, when it ends). Each action is recorded (see below) and posted to a private moderator channel inside Discord. Bans, kicks, and timeouts that moderators apply with Discord's own tools instead of the bot are read from the server's audit log and recorded the same way.
 
 ### Modmail (direct messages to the bot)
 
@@ -65,7 +65,8 @@ We run the database ourselves. It is not shared with any third party. The databa
 | Modmail blocks: user ID, the moderator who blocked, the reason, and when it ends. | Stopping abuse of modmail. | Until it ends or is lifted. |
 | Saved modmail replies ("snippets") written by staff, with the author's ID. Not linked to any member. | Answering common questions quickly. | Until a moderator removes them. |
 | Word, website, and invite lists maintained by moderators, with the ID of the moderator who added each entry. Not linked to any member. | Filtering scams and spam. | Until a moderator removes them. |
-| Moderation actions taken through the bot, including warnings: moderator ID, the target (a user ID; or a channel or server ID for actions like a message purge or a raid response), the action, and the reason (which can include a timeout duration). If a warning is revoked, who revoked it and when. | Accountability, warning history for repeat offences, and appeal review. | 1 year. |
+| Moderation actions taken through the bot, including warnings: moderator ID, the target (a user ID; or a channel or server ID for actions like a message purge or a raid response), the action, and the reason (which can include a timeout or ban duration). If a warning is revoked, who revoked it, when, and why. If a reason is changed, the previous reason, who changed it, and when. Which staff-channel message logged the action. | Accountability, warning history for repeat offences, and appeal review. | 1 year. |
+| Temporary bans: user ID, when the ban ends, the moderator, and the reason. | Lifting the ban automatically when it ends. | Until the ban ends or is lifted. |
 | Member join and leave events: user ID and time. | Detecting raid waves and understanding server growth. | 90 days. |
 
 The bot's operational logs can contain user and channel IDs. They are rotated and overwritten automatically, and are not archived.
