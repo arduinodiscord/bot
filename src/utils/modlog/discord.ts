@@ -1,23 +1,38 @@
 import { container } from '@sapphire/framework';
 import type { Message, MessageCreateOptions, PartialMessage, User, PartialUser } from 'discord.js';
-import { config } from '../config';
+import { config, modmailConfig } from '../config';
 import type { IgnoreOptions, LogAttachment, LogAuthor, LogScope } from './messageLog';
 
 /** Discord glue for the moderation logs: config lookups and message adapters. */
 
-/** The log channels themselves are never logged, plus logs.ignoreChannelIds. */
-export const messageLogIgnoreOptions: IgnoreOptions = {
-  homeGuildId: config.serverId,
-  ignoredChannelIds: new Set(
+/**
+ * Channels the message log never logs: the log channels themselves, the mod
+ * and modmail channels (staff talk and ticket threads), plus
+ * logs.ignoreChannelIds. Getters, so live setting changes apply at once.
+ */
+export function messageLogIgnoredChannelIds(): Set<string> {
+  return new Set(
     [
       config.messageLogChannelId,
       config.memberLogChannelId,
       config.joinLeaveLogChannelId,
       config.modLogChannelId,
+      config.modActionLogChannelId,
       config.crosspostLogChannelId,
+      modmailConfig.channelId,
+      modmailConfig.logChannelId,
       ...config.logIgnoreChannelIds,
     ].filter((id) => id.length > 0)
-  ),
+  );
+}
+
+export const messageLogIgnoreOptions: IgnoreOptions = {
+  get homeGuildId() {
+    return config.serverId;
+  },
+  get ignoredChannelIds() {
+    return messageLogIgnoredChannelIds();
+  },
 };
 
 /** Read the fields the ignore rules need, tolerating partial messages. */
