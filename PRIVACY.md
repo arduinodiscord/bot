@@ -21,7 +21,8 @@ The bot's source code is public at [github.com/arduinodiscord/bot](https://githu
 When you post in the server, the bot reads the message text and any image attachments. It uses them to:
 
 - **Detect scams and spam.** The bot fingerprints images and compares them with images posted by other accounts and in other channels. It reads text inside images using optical character recognition (OCR), which runs locally on our server, and looks for known scam words and links. It also detects the same message being pasted across many channels and rapid message flooding, and filters banned words, phishing links and unapproved server invites.
-- **Offer help.** It notices unformatted code or common help topics and offers a button that shows the relevant help article. It also checks whether a new help post includes enough detail.
+- **Offer help.** It notices unformatted code or common help topics and offers a button that shows the relevant help article. It also checks whether a new help post includes enough detail, explains common error messages, and checks whether images in a help post are readable (a cropped error screenshot is read with OCR; photos are measured for blur).
+- **Suggest similar solved posts.** It reads the titles and opening messages of public help posts that were marked solved in the last few months, to point new help posts to similar ones. This index is kept only in memory, rebuilt from Discord, and never saved.
 - **Preview linked messages** from the same server.
 
 This processing happens **in memory**. For cross-channel and cross-account comparison, recent message fingerprints and text are held in memory for a few minutes, and are then discarded. Message text and images are never written to a database or to disk.

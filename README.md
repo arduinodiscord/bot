@@ -94,8 +94,10 @@ All commands are Discord **slash commands** — type `/` in the server.
 | `/say channel:<#ch> title:… description:…` | **Manage Server** — send a custom embed (optional `fields` as `Name::Value \| Name::Value`, and `thumbnail`) |
 | `/settings view\|get\|set\|reset\|history` | **Manage Server or a manager role** — view and change bot settings live (ephemeral) |
 
-Plus a **"Request more info"** right-click (message context-menu) action that
-posts the `needinfo` checklist to an asker in one click.
+Plus two right-click (message context-menu, **Apps**) actions: **"Request more
+info"** posts the `needinfo` checklist to an asker in one click, and **"Explain
+error"** explains a recognised Arduino/ESP error in a message (privately for
+members; helpers post it as a reply).
 
 <details>
 <summary><strong>🔨 Moderation commands</strong> (staff; default permission shown, adjustable in Server Settings → Integrations)</summary>
@@ -311,6 +313,28 @@ the most questions:
   `HELP_STALE_NUDGE_HOURS` / `HELP_STALE_ARCHIVE_HOURS`).
 - **`/openposts`** — an ephemeral digest of open help posts, oldest-waiting
   first, so helpers can pick up whatever's been waiting longest.
+- **Error decoder** — a curated table of common errors (avrdude sync, sketch too
+  big, undeclared names, missing headers, ESP upload failures, Guru Meditation
+  crashes incl. null pointers, ESP reset reasons and exceptions, watchdogs,
+  brownout, busy or forbidden serial ports, …) with a plain explanation and the
+  likely fixes. In help posts, an error the asker posts is explained once per
+  error type (at most two replies per post), with a button for the matching tag;
+  the tag suggester stays quiet on that message. Anywhere, right-click →
+  *Explain error*. Settings `help.decoder.autoEnabled` / `contextMenuEnabled`.
+- **Similar solved posts** — a new help post's first bot message lists up to 3
+  recently solved posts (✅ title, last `help.similar.lookbackDays` days) whose
+  title and opening message share uncommon keywords with it. Nothing is shown
+  for weak matches (`help.similar.minScore`). The index is built in memory from
+  archived threads and refreshed at most every 30 minutes.
+- **Image tips** — once per help post, for images in the asker's first few
+  messages: a tiny or one-line-cropped screenshot whose OCR reads like an IDE
+  error gets "copy the error text instead" (and the error is decoded), and a
+  photo too blurry to read gets a tip plus a pointer to a wiring diagram.
+  Settings `help.imageTips.enabled` / `blurThreshold`.
+
+> The help assistants (decoder, similar posts, image tips) only act in help
+> posts, only for the asker, never for Trusted members and up, and fold into
+> the bot's Mark Solved message where they can.
 
 > **Help channels can be forum *or* text channels.** List both kinds in
 > `HELP_CHANNEL_IDS` — forum posts and threads opened inside text help channels
