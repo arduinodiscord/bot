@@ -3,7 +3,6 @@ import {
   EmbedBuilder,
   InteractionContextType,
   MessageFlags,
-  PermissionFlagsBits,
 } from 'discord.js';
 import universalEmbed from '../utils/embed';
 import {
@@ -11,8 +10,11 @@ import {
   canMarkSolved,
   describeSolveFailure,
   fetchAskerIds,
+  helpChannelProblem,
   needsStarterLookup,
 } from '../utils/solveThread';
+import { config } from '../utils/config';
+import { isHelperInteraction } from '../utils/interactionRoles';
 
 export class SolvedCommand extends Command {
   public constructor(context: Command.Context, options: Command.Options) {
@@ -49,16 +51,18 @@ export class SolvedCommand extends Command {
         flags: MessageFlags.Ephemeral,
       });
 
-    const isStaff =
-      interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages) ??
-      false;
+    // Helpers and up may mark any thread solved.
+    const isStaff = isHelperInteraction(interaction);
+    const outside = helpChannelProblem(channel.parentId, isStaff, config.helpChannelIds);
+    if (outside)
+      return interaction.reply({ content: outside, flags: MessageFlags.Ephemeral });
 
     const helper = interaction.options.getUser('helper');
     const embed = new EmbedBuilder(universalEmbed)
       .setTitle('✅ Marked solved')
       .setDescription(
         helper
-          ? `Thanks to <@${helper.id}> for helping. Closing this post.`
+          ? `Thanks to <@${helper.id}> for the help. Closing this post.`
           : 'Closing this post.'
       );
 
@@ -77,7 +81,7 @@ export class SolvedCommand extends Command {
 
       embed.setDescription(
         helper
-          ? `Marked solved by <@${interaction.user.id}>. Thanks to <@${helper.id}> for helping. Closing this post.`
+          ? `Marked solved by <@${interaction.user.id}>. Thanks to <@${helper.id}> for the help. Closing this post.`
           : `Marked solved by <@${interaction.user.id}>. Closing this post.`
       );
       await channel

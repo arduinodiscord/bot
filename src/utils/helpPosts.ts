@@ -44,6 +44,30 @@ export function estimateLastActivity(
   return createdTimestamp ?? 0;
 }
 
+/** How long a scan is reused by /openposts before scanning again. */
+export const OPEN_POSTS_CACHE_MS = 60_000;
+
+let cached: { at: number; posts: OpenHelpPost[] } | null = null;
+let inflight: Promise<OpenHelpPost[]> | null = null;
+
+/**
+ * The open posts, reusing a scan up to `maxAgeMs` old (the stale sweep's own
+ * scans refresh it too). A scan is one REST call per open post, so this keeps
+ * /openposts from being spammed into hundreds of calls; concurrent callers
+ * share one scan. Posts solved since the scan are dropped on the way out.
+ */
+export async function fetchOpenHelpPostsCached(
+  client: Client,
+  maxAgeMs = OPEN_POSTS_CACHE_MS,
+  now = Date.now()
+): Promise<OpenHelpPost[]> {
+  if (cached && now - cached.at < maxAgeMs)
+    return cached.posts.filter((post) => !post.thread.archived && !isSolved(post.thread));
+  return (inflight ??= fetchOpenHelpPosts(client).finally(() => {
+    inflight = null;
+  }));
+}
+
 /**
  * Find the currently-open (active, unsolved, public) posts across the
  * configured help channels, annotated with last-activity info. Works for
@@ -89,5 +113,6 @@ export async function fetchOpenHelpPosts(
       lastMessageKnown: fetched.ok,
     });
   }
+  cached = { at: Date.now(), posts };
   return posts;
 }

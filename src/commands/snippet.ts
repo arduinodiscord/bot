@@ -10,6 +10,8 @@ import {
   type AutocompleteInteraction,
 } from 'discord.js';
 import tags from '../utils/tags';
+import { isHomeGuild } from '../utils/homeGuild';
+import { interactionIsStaff } from '../utils/modmail/permissions';
 import { clip } from '../utils/moderation/embeds';
 import { doReply } from '../utils/modmail/actions';
 import { runInTicket } from '../utils/modmail/commandRun';
@@ -42,7 +44,7 @@ export class SnippetCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .setContexts(InteractionContextType.Guild)
         .addSubcommand((sub) =>
           sub
@@ -58,7 +60,7 @@ export class SnippetCommand extends Command {
         .addSubcommand((sub) =>
           sub
             .setName('add')
-            .setDescription('Create or edit a snippet (needs Manage Messages)')
+            .setDescription('Create or edit a snippet')
             .addStringOption((option) =>
               option.setName('name').setDescription('Lowercase name, e.g. appeal-info').setMaxLength(32).setRequired(true)
             )
@@ -66,7 +68,7 @@ export class SnippetCommand extends Command {
         .addSubcommand((sub) =>
           sub
             .setName('remove')
-            .setDescription('Delete a snippet (needs Manage Messages)')
+            .setDescription('Delete a snippet')
             .addStringOption((option) =>
               option.setName('name').setDescription('Snippet').setAutocomplete(true).setRequired(true)
             )
@@ -76,6 +78,9 @@ export class SnippetCommand extends Command {
   }
 
   public override async autocompleteRun(interaction: AutocompleteInteraction) {
+    // Snippet names are staff-only: nothing for other servers or non-staff.
+    if (!isHomeGuild(interaction.guildId) || !interactionIsStaff(interaction))
+      return interaction.respond([]).catch(() => undefined);
     const prisma = modmailDb();
     const custom = prisma ? await listSnippetNames(prisma).catch(() => []) : [];
     const typed = String(interaction.options.getFocused());
@@ -127,8 +132,6 @@ export class SnippetCommand extends Command {
   private async add(interaction: Command.ChatInputCommandInteraction) {
     const denied = staffGate(interaction);
     if (denied) return ephemeral(interaction, denied);
-    if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages))
-      return ephemeral(interaction, 'You need the Manage Messages permission to edit snippets.');
     const name = interaction.options.getString('name', true).trim().toLowerCase();
     const problem = snippetNameProblem(name);
     if (problem) return ephemeral(interaction, problem);
@@ -151,8 +154,6 @@ export class SnippetCommand extends Command {
   private async remove(interaction: Command.ChatInputCommandInteraction) {
     const denied = staffGate(interaction);
     if (denied) return ephemeral(interaction, denied);
-    if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages))
-      return ephemeral(interaction, 'You need the Manage Messages permission to edit snippets.');
     const name = interaction.options.getString('name', true).trim().toLowerCase();
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const removed = await deleteSnippet(modmailDb()!, name).catch(() => false);

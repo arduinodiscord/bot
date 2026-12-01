@@ -2,7 +2,7 @@ import { ApplicationCommandRegistry, Command } from '@sapphire/framework';
 import { InteractionContextType, MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { REPLY_MAX } from '../utils/modmail/commandRun';
 import { ephemeral, staffGate, staffIdentity } from '../utils/modmail/discord';
-import { ModmailError, openTicket, sendStaffReply } from '../utils/modmail/service';
+import { ModmailError, openTicket, postModmailLog, sendStaffReply } from '../utils/modmail/service';
 
 /** /contact: open a modmail ticket with a user, optionally sending a first message. */
 export class ContactCommand extends Command {
@@ -19,7 +19,7 @@ export class ContactCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .setContexts(InteractionContextType.Guild)
         .addUserOption((option) =>
           option.setName('user').setDescription('Who to contact').setRequired(true)
@@ -51,19 +51,23 @@ export class ContactCommand extends Command {
       });
       const lines = [created ? `Opened a ticket with <@${user.id}>: ${thread.url}` : `<@${user.id}> already has an open ticket: ${thread.url}`];
       const message = interaction.options.getString('message');
+      const anonymous = interaction.options.getBoolean('anonymous') ?? false;
+      let sent = 'no message';
       if (message) {
-        const { delivered } = await sendStaffReply(interaction.client, ticket, {
-          staff,
-          content: message,
-          anonymous: interaction.options.getBoolean('anonymous') ?? false,
-        });
+        const { delivered } = await sendStaffReply(interaction.client, ticket, { staff, content: message, anonymous });
         lines.push(delivered ? 'Your message was delivered.' : "I couldn't DM them (their DMs may be closed); it's recorded in the ticket.");
+        sent = `${anonymous ? 'anonymous ' : ''}message ${delivered ? 'sent' : 'not delivered'}`;
       }
+      // Every /contact is on record, so an anonymous DM can't be sent quietly.
+      void postModmailLog(
+        interaction.client,
+        `<@${staff.id}> used /contact on <@${user.id}> (\`${user.id}\`): ${created ? 'new ticket' : 'existing ticket'} <#${thread.id}>, ${sent}.`
+      );
       return ephemeral(interaction, lines.join('\n'));
     } catch (error) {
       if (error instanceof ModmailError) return ephemeral(interaction, error.message);
       this.container.logger.error('Modmail: /contact failed:', error);
-      return ephemeral(interaction, 'Opening the ticket failed. Check the logs and my permissions in the modmail channel.');
+      return ephemeral(interaction, 'Opening the ticket failed. Check the bot logs and my permissions in the modmail channel.');
     }
   }
 }

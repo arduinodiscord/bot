@@ -5,6 +5,7 @@ import {
 import {
   EmbedBuilder,
   MessageFlags,
+  PermissionFlagsBits,
   type ButtonInteraction,
   type GuildMember,
 } from 'discord.js';
@@ -34,6 +35,28 @@ function roleForButton(customId: string): RoleToggle | null {
  * configured role-select message. Disabled unless roleSelect.messageId and
  * the corresponding role id are set.
  */
+/** Permissions a self-assignable role must never carry. */
+const DANGEROUS_PERMISSIONS = [
+  PermissionFlagsBits.Administrator,
+  PermissionFlagsBits.ManageGuild,
+  PermissionFlagsBits.ManageRoles,
+  PermissionFlagsBits.ManageChannels,
+  PermissionFlagsBits.ManageMessages,
+  PermissionFlagsBits.ManageThreads,
+  PermissionFlagsBits.ManageWebhooks,
+  PermissionFlagsBits.ManageNicknames,
+  PermissionFlagsBits.ManageGuildExpressions,
+  PermissionFlagsBits.ManageEvents,
+  PermissionFlagsBits.KickMembers,
+  PermissionFlagsBits.BanMembers,
+  PermissionFlagsBits.ModerateMembers,
+  PermissionFlagsBits.MentionEveryone,
+  PermissionFlagsBits.ViewAuditLog,
+  PermissionFlagsBits.MoveMembers,
+  PermissionFlagsBits.MuteMembers,
+  PermissionFlagsBits.DeafenMembers,
+];
+
 export class RoleSelectHandler extends InteractionHandler {
   public constructor(
     context: InteractionHandler.LoaderContext,
@@ -57,9 +80,23 @@ export class RoleSelectHandler extends InteractionHandler {
     const member = interaction.member as GuildMember | null;
     if (!member)
       return interaction.reply({
-        content: 'This only works inside the server.',
+        content: 'This only works in the server.',
         flags: MessageFlags.Ephemeral,
       });
+
+    // Never hand out a role with staff powers, whatever the settings say: a
+    // wrong id here would let any member give themselves that role.
+    const role = interaction.guild?.roles.cache.get(toggle.roleId);
+    const privileged = [...config.helperRoleIds, ...config.moderatorRoleIds, ...config.managerRoleIds];
+    if (!role || role.managed || role.permissions.any(DANGEROUS_PERMISSIONS) || privileged.includes(role.id)) {
+      this.container.logger.warn(
+        `Role select: refusing to toggle role ${toggle.roleId} (missing, managed, a helper/moderator/manager role, or it carries moderation/admin permissions).`
+      );
+      return interaction.reply({
+        content: "This button isn't set up correctly. Let a moderator know.",
+        flags: MessageFlags.Ephemeral,
+      });
+    }
 
     const had = member.roles.cache.has(toggle.roleId);
     try {
@@ -67,7 +104,7 @@ export class RoleSelectHandler extends InteractionHandler {
       else await member.roles.add(toggle.roleId);
     } catch {
       return interaction.reply({
-        content: `I couldn't update your roles. Please ask a moderator.`,
+        content: "I couldn't update your roles. Let a moderator know.",
         flags: MessageFlags.Ephemeral,
       });
     }

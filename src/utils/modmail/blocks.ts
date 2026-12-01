@@ -45,4 +45,4 @@ export function parseBlockDuration(
 
 /** The polite refusal a blocked member gets when they DM the bot. */
 export const BLOCKED_MESSAGE =
-  "Sorry, you can't contact the Arduino server staff through this bot at the moment.";
+  "You can't contact the Arduino server staff through this bot right now.";

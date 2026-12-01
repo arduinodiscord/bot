@@ -3,6 +3,7 @@ import { automodRulesConfig } from '../config';
 import { getPrisma } from '../db';
 import { onSettingChange } from '../settings/store';
 import { compileWord, type CompiledWord, type WordMatchMode } from './rules/normalize';
+import { domainEntryRefusal } from './rules/domains';
 import { canonicalDomainEntry } from './rules/links';
 
 /**
@@ -98,6 +99,8 @@ export interface AddResult {
   added: string[];
   existing: string[];
   invalid: string[];
+  /** Domains that may not be denylisted (official sites, public suffixes), with the reason. */
+  refused: { value: string; reason: string }[];
   /** False when a database is configured but writing failed (entries are live in memory only). */
   persisted: boolean;
 }
@@ -108,12 +111,17 @@ export async function addFilters(
   addedBy: string,
   mode?: WordMatchMode
 ): Promise<AddResult> {
-  const result: AddResult = { added: [], existing: [], invalid: [], persisted: true };
+  const result: AddResult = { added: [], existing: [], invalid: [], refused: [], persisted: true };
   const fresh: { value: string; matchMode: FilterMatchMode }[] = [];
   for (const raw of rawValues) {
     const normalized = normalizeFilterValue(type, raw, mode);
     if (!normalized) {
       result.invalid.push(raw);
+      continue;
+    }
+    const refusal = type === 'domain' ? domainEntryRefusal(normalized.value) : null;
+    if (refusal) {
+      result.refused.push({ value: normalized.value, reason: refusal });
       continue;
     }
     const key = keyOf(type, normalized.value);
@@ -179,6 +187,13 @@ export function listFilters(type: FilterType): FilterEntry[] {
 
 export const filterCount = (type: FilterType): number => listFilters(type).length;
 
+/** Skip (with a warning) a stored or seeded domain that may not be denylisted. */
+function refuseLoaded(domain: string): boolean {
+  const refusal = domainEntryRefusal(domain);
+  if (refusal) container.logger?.warn(`Automod rules: ignoring denylist entry ${domain} (${refusal}).`);
+  return Boolean(refusal);
+}
+
 /**
  * (Re)apply the seed lists from settings (automod.rules.words.bannedWords,
  * automod.rules.spam.blockedDomains, automod.rules.spam.inviteAllowCodes):
@@ -191,6 +206,7 @@ export function seedFiltersFromSettings(): void {
     for (const raw of values) {
       const normalized = normalizeFilterValue(type, raw);
       if (!normalized) continue;
+      if (type === 'domain' && refuseLoaded(normalized.value)) continue;
       const key = keyOf(type, normalized.value);
       if (!entries.has(key)) entries.set(key, { type, ...normalized, source: 'env' });
     }
@@ -210,6 +226,7 @@ export async function loadFilters(): Promise<void> {
     for (const row of rows) {
       if (!(FILTER_TYPES as readonly string[]).includes(row.type)) continue;
       const type = row.type as FilterType;
+      if (type === 'domain' && refuseLoaded(row.value)) continue;
       entries.set(keyOf(type, row.value), {
         type,
         value: row.value,

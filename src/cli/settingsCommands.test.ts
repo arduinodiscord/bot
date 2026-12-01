@@ -166,3 +166,11 @@ test('unknown command and help', async () => {
   assert.match(out.at(-1) ?? '', /Usage/);
   assert.equal(await run(), 1);
 });
+
+test('set refuses values out of bounds or that break a cross-setting rule', async () => {
+  const { repo, err, run } = setup();
+  assert.equal(await run('set', 'modmail.confirmSeconds', '99999999'), 1);
+  assert.equal(await run('set', 'automod.score.medium', '70'), 1);
+  assert.match(err.join('\n'), /high >= medium >= low/);
+  assert.equal(repo.rows.size, 0);
+});

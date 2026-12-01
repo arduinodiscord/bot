@@ -14,7 +14,7 @@ import {
   type RaidWave,
 } from '../utils/automod/joinRaid';
 import { logModerationAction } from '../utils/automod/console';
-import { getInviteUses, setInviteUses } from '../utils/inviteCache';
+import { createInviteResolver } from '../utils/inviteCache';
 import { getPrisma } from '../utils/db';
 import universalEmbed from '../utils/embed';
 import { isHomeGuild } from '../utils/homeGuild';
@@ -41,6 +41,8 @@ export class MemberAddListener extends Listener {
       accountCreatedAt: member.user.createdTimestamp,
       joinedAt: member.joinedTimestamp ?? Date.now(),
     });
+    // A wave that just ended: refresh its alert once (title, no "updates" note).
+    if (decision.action !== 'update' && decision.closed) scheduleRaidAlertUpdate(decision.closed);
     if (decision.action === 'alert') void sendRaidAlert(decision.wave);
     else if (decision.action === 'update') scheduleRaidAlertUpdate(decision.wave);
   }
@@ -65,8 +67,8 @@ export class MemberAddListener extends Listener {
     // Best effort: tell them why, before the kick removes the shared server.
     await member
       .send(
-        `Your Discord account is too new to join the Arduino Discord server right now. ` +
-          `Please try again once it is at least ${minAgeDays()} days old.`
+        `You were removed from the Arduino Discord server because your Discord account is less than ${minAgeDays()} days old. ` +
+          `You can join again once it is older.`
       )
       .catch(() => null);
     const kicked = await member
@@ -99,7 +101,7 @@ export class MemberAddListener extends Listener {
       .catch(() => null);
     if (!channel?.isSendable()) return;
 
-    const source = await this.resolveInviteSource(member);
+    const source = await this.resolveInviteSource();
     const embed = new EmbedBuilder(universalEmbed)
       .setTitle('Member joined')
       .setAuthor({
@@ -120,7 +122,7 @@ export class MemberAddListener extends Listener {
           inline: true,
         }
       )
-      .setFooter({ text: `ID: ${member.id}` })
+      .setFooter({ text: `User ID: ${member.id}` })
       .setTimestamp();
 
     if (gate.result !== 'ok')
@@ -131,7 +133,7 @@ export class MemberAddListener extends Listener {
           (gate.result === 'kick'
             ? gate.kicked
               ? ' Kicked automatically.'
-              : ' **Could not** kick automatically (check permissions).'
+              : " **Couldn't** kick automatically. Check the bot's Kick Members permission and role position."
             : ''),
       });
 
@@ -140,26 +142,28 @@ export class MemberAddListener extends Listener {
 
   /**
    * Work out which invite was used by finding the one whose use count grew
-   * since the cached snapshot, then refresh the cache for every invite.
+   * since the cached snapshot. Lookups are coalesced (see inviteCache.ts), so
+   * during a burst of joins some are reported as busy instead of each one
+   * fetching the whole invite list.
    */
-  private async resolveInviteSource(
-    member: GuildMember
-  ): Promise<string | null> {
-    let source: string | null = null;
+  private async resolveInviteSource(): Promise<string | null> {
     try {
-      const invites = await member.guild.invites.fetch();
-      for (const invite of invites.values()) {
-        const previous = getInviteUses(invite.code) ?? 0;
-        if (!source && invite.uses !== null && invite.uses > previous)
-          source = `\`${invite.code}\` by ${invite.inviter?.tag ?? 'unknown'}`;
-        setInviteUses(invite.code, invite.uses ?? 0);
-      }
+      const result = await resolveInvite();
+      return 'busy' in result ? 'Unknown (busy: many joins at once)' : result.source;
     } catch (error) {
       container.logger.warn('Could not resolve invite source on join:', error);
+      return null;
     }
-    return source;
   }
 }
+
+/** At most one invite-list fetch per this many ms, however fast members join. */
+const INVITE_FETCH_INTERVAL_MS = 5_000;
+
+const resolveInvite = createInviteResolver(async () => {
+  const guild = await container.client.guilds.fetch(config.serverId);
+  return (await guild.invites.fetch()).values();
+}, INVITE_FETCH_INTERVAL_MS);
 
 interface GateOutcome {
   result: AgeGateResult;

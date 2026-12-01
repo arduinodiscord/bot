@@ -17,7 +17,7 @@ export class AnonymousReplyCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .setContexts(InteractionContextType.Guild)
         .addStringOption((option) =>
           option.setName('message').setDescription('What to send them').setMaxLength(REPLY_MAX).setRequired(true)

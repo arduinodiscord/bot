@@ -6,11 +6,14 @@ import {
   recordModAction,
   respond,
 } from '../utils/moderation/actions';
-import { selectPurgeTargets } from '../utils/moderation/purge';
+import { joinReply, recordNote } from '../utils/moderation/outcome';
+import { purgeShortfall, selectPurgeTargets } from '../utils/moderation/purge';
+import { plural } from '../utils/plural';
 
 /**
  * /purge: bulk-delete recent messages in this channel, optionally only one
- * user's. Looks at the last 100 messages, skips pinned ones, and reports what
+ * user's. Looks at the last 100 messages, skips pinned and system messages
+ * (and a thread's starter message), and reports what
  * was actually removed (Discord can't bulk-delete messages over 14 days old).
  */
 export class PurgeCommand extends Command {
@@ -40,10 +43,10 @@ export class PurgeCommand extends Command {
         .addUserOption((option) =>
           option
             .setName('user')
-            .setDescription('Only delete this user\'s messages (from the last 100)')
+            .setDescription("Only delete this user's messages (searches the last 100)")
         )
         .addStringOption((option) =>
-          option.setName('reason').setDescription('Why').setMaxLength(REASON_MAX)
+          option.setName('reason').setDescription('Why (for the action log)').setMaxLength(REASON_MAX)
         )
     );
   }
@@ -63,46 +66,61 @@ export class PurgeCommand extends Command {
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     let removed: number;
-    let tooOld: number;
+    let picked: { deletable: unknown[]; tooOld: number; skipped: number };
     try {
       const recent = await channel.messages.fetch({ limit: 100 });
-      const picked = selectPurgeTargets([...recent.values()], count, user?.id ?? null, Date.now());
-      tooOld = picked.tooOld;
+      // In a thread the starter message shares the thread's id; deleting it
+      // would delete the whole forum post.
+      const chosen = selectPurgeTargets(
+        [...recent.values()],
+        count,
+        user?.id ?? null,
+        Date.now(),
+        channel.isThread() ? channel.id : null
+      );
+      picked = chosen;
       if (picked.deletable.length === 0)
         return respond(
           interaction,
-          tooOld > 0
-            ? `Nothing deleted: the ${tooOld} matching message(s) are over 14 days old, which Discord can't bulk-delete.`
-            : 'No matching messages in the last 100.'
+          picked.tooOld > 0
+            ? `Nothing deleted: the matching messages (${picked.tooOld}) are over 14 days old, which Discord can't bulk-delete.`
+            : picked.skipped > 0
+              ? 'Nothing deleted: the only matching messages in the last 100 are pinned or system messages.'
+              : 'No matching messages in the last 100.'
         );
-      const deleted = await channel.bulkDelete(picked.deletable, true);
+      const deleted = await channel.bulkDelete(chosen.deletable, true);
       removed = deleted.size;
     } catch (error) {
       this.container.logger.warn(`/purge in ${channel.id} failed:`, error);
       return respond(interaction, 'Purging failed. Check that I have Manage Messages and Read Message History here.');
     }
 
-    await recordModAction(interaction.client, {
+    const recorded = await recordModAction(interaction.client, {
       action: 'purge',
       moderatorId: interaction.user.id,
       targetId: user?.id ?? channel.id,
       targetIsUser: !!user,
-      reason: `${reason || 'No reason given'} [${removed} message(s) in #${channel.name}]`,
+      reason: `${reason || 'No reason given'} [${plural(removed, 'message')} in #${channel.name}]`,
       extra: [
         { name: 'Messages removed', value: String(removed) },
         ...(user ? [{ name: 'Channel', value: `<#${channel.id}>` }] : []),
       ],
     });
 
-    const parts = [`Deleted ${removed} message(s)${user ? ` from <@${user.id}>` : ''}.`];
-    if (removed < count)
-      parts.push(
-        user
-          ? `Only the last 100 messages in the channel are searched${tooOld > 0 ? `, and ${tooOld} were over 14 days old` : ''}.`
-          : tooOld > 0
-            ? `${tooOld} were over 14 days old, which Discord can't bulk-delete.`
-            : 'Pinned messages are skipped.'
-      );
-    return respond(interaction, parts.join(' '));
+    const shortfall = purgeShortfall({
+      count,
+      removed,
+      deletable: picked.deletable.length,
+      tooOld: picked.tooOld,
+      skipped: picked.skipped,
+      byUser: !!user,
+    });
+    return respond(
+      interaction,
+      joinReply(
+        `Deleted ${plural(removed, 'message')}${user ? ` from <@${user.id}>` : ''}.${shortfall ? ` ${shortfall}` : ''}`,
+        recordNote(recorded)
+      )
+    );
   }
 }

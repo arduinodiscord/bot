@@ -54,7 +54,7 @@ export class MemberRemoveListener extends Listener {
         iconURL: user?.displayAvatarURL(),
       })
       .setDescription(`<@${member.id}>`)
-      .setFooter({ text: `ID: ${member.id}` })
+      .setFooter({ text: `User ID: ${member.id}` })
       .setTimestamp();
 
     // joinedAt is null for partials/uncached members.

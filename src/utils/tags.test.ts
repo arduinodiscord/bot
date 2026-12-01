@@ -229,8 +229,8 @@ test('/tag choices match the tags map and fit Discord limits', () => {
 test('help tag lists every tag', () => {
   const field = tags.help?.embeds?.[0]
     ?.toJSON()
-    .fields?.find((f) => f.name === 'Available Commands');
-  assert.ok(field, 'help tag has no "Available Commands" field');
+    .fields?.find((f) => f.name === 'Available tags');
+  assert.ok(field, 'help tag has no "Available tags" field');
   const listed = [...field.value.matchAll(/`([^`]+)`/g)].map((m) => m[1]).sort();
   assert.deepEqual(listed, Object.keys(tags).sort());
 });

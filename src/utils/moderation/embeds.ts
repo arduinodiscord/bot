@@ -6,6 +6,7 @@ import { EMBED_LIMITS } from '../embedLimits';
 export type ModAction =
   | 'warn'
   | 'unwarn'
+  | 'clearwarnings'
   | 'timeout'
   | 'untimeout'
   | 'kick'
@@ -13,7 +14,8 @@ export type ModAction =
   | 'unban'
   | 'purge'
   | 'modmail-block'
-  | 'modmail-unblock';
+  | 'modmail-unblock'
+  | 'note';
 
 /**
  * Display names for every `action` value in ModerationAction, including the
@@ -21,7 +23,9 @@ export type ModAction =
  */
 const ACTION_LABEL: Record<string, string> = {
   warn: 'Warning',
+  note: 'Note',
   unwarn: 'Warning revoked',
+  clearwarnings: 'Warnings cleared',
   timeout: 'Timeout',
   untimeout: 'Timeout removed',
   kick: 'Kick',
@@ -53,6 +57,7 @@ export const actionLabel = (action: string): string =>
 const ACTION_COLOR: Record<ModAction, number> = {
   warn: 0xf08c00, // amber
   unwarn: 0x2f9e44, // green
+  clearwarnings: 0x2f9e44,
   timeout: 0xf08c00,
   untimeout: 0x2f9e44,
   kick: 0xe8590c, // orange
@@ -61,6 +66,7 @@ const ACTION_COLOR: Record<ModAction, number> = {
   purge: 0x868e96, // grey
   'modmail-block': 0xe8590c,
   'modmail-unblock': 0x2f9e44,
+  note: 0x868e96, // grey: context, not a sanction
 };
 
 /** Short, typeable form of a ModerationAction id (a UUID). */
@@ -111,7 +117,7 @@ export function buildModActionEmbed(entry: ModActionEntry): APIEmbed {
     color: ACTION_COLOR[entry.action],
     title: actionLabel(entry.action),
     fields,
-    ...(entry.recordId ? { footer: { text: `Record ${shortId(entry.recordId)}` } } : {}),
+    ...(entry.recordId ? { footer: { text: `Case ${shortId(entry.recordId)}` } } : {}),
     timestamp: (entry.at ?? new Date()).toISOString(),
   };
 }
@@ -125,6 +131,8 @@ export interface HistoryRow {
   reason: string | null;
   revokedAt: Date | null;
   revokedBy: string | null;
+  /** Why it was revoked (/delwarn reason); absent on older rows. */
+  revokeReason?: string | null;
 }
 
 /** Longest reason shown per /warnings entry, so more entries fit. */
@@ -135,8 +143,13 @@ export function formatHistoryRow(row: HistoryRow): string {
   const head = `\`${shortId(row.id)}\` **${actionLabel(row.action)}** ${time(row.time, TimestampStyles.ShortDate)} (${time(row.time, TimestampStyles.RelativeTime)}) by <@${row.moderatorId}>`;
   const reason = `> ${clip(row.reason || 'No reason given', HISTORY_REASON_MAX)}`;
   if (!row.revokedAt) return `${head}\n${reason}`;
+  if (row.action === 'note') {
+    const by = row.revokedBy ? ` by <@${row.revokedBy}>` : '';
+    return `~~${head}~~\n*Removed${by} ${time(row.revokedAt, TimestampStyles.RelativeTime)}*`;
+  }
   const by = row.revokedBy ? ` by <@${row.revokedBy}>` : '';
-  return `~~${head}~~\n${reason}\n*Revoked${by} ${time(row.revokedAt, TimestampStyles.RelativeTime)}*`;
+  const why = row.revokeReason ? `: ${clip(row.revokeReason, HISTORY_REASON_MAX)}` : '';
+  return `~~${head}~~\n${reason}\n*Revoked${by} ${time(row.revokedAt, TimestampStyles.RelativeTime)}${why}*`;
 }
 
 /**
@@ -164,7 +177,7 @@ export function buildHistoryEmbed(
   let description =
     blocks.length > 0 ? blocks.join('\n\n') : 'No moderation history.';
   if (hidden > 0)
-    description += `\n\n*…and ${hidden} older record${hidden === 1 ? '' : 's'} not shown.*`;
+    description += `\n\n*…and ${hidden} older case${hidden === 1 ? '' : 's'} not shown.*`;
 
   return {
     ...universalEmbed,
@@ -173,10 +186,10 @@ export function buildHistoryEmbed(
     fields: [
       { name: 'User', value: `<@${user.id}> \`${user.id}\``, inline: true },
       { name: 'Active warnings', value: String(activeWarnings), inline: true },
-      { name: 'Total records', value: String(total), inline: true },
+      { name: 'Total cases', value: String(total), inline: true },
     ],
     footer: {
-      text: 'Records are kept for 1 year. Revoke a warning with /delwarn <id>.',
+      text: 'Cases are kept for 1 year. Revoke a warning with /delwarn.',
     },
   };
 }

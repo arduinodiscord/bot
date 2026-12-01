@@ -8,6 +8,7 @@ import {
   respond,
 } from '../utils/moderation/actions';
 import { clip, shortId } from '../utils/moderation/embeds';
+import { joinReply, lookupMember, recordNote } from '../utils/moderation/outcome';
 import { checkHierarchy, revokeProblem } from '../utils/moderation/hierarchy';
 import { WARNING_ID_PATTERN, findWarnings, revokeWarning } from '../utils/moderation/store';
 
@@ -30,7 +31,7 @@ export class DelwarnCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .setContexts(InteractionContextType.Guild)
         .addStringOption((option) =>
           option
@@ -53,7 +54,7 @@ export class DelwarnCommand extends Command {
     const denied = missingPermission(
       interaction,
       PermissionFlagsBits.ModerateMembers,
-      'Moderate Members',
+      'Timeout Members',
       false
     );
     if (denied) return respond(interaction, denied);
@@ -83,26 +84,30 @@ export class DelwarnCommand extends Command {
       // Same rank rules as /warn: you can't clear a warning for someone at or
       // above you, nor undo a warning issued by someone who outranks you.
       if (!interaction.inCachedGuild())
-        return respond(interaction, 'This only works inside the server.');
+        return respond(interaction, 'This only works in the server.');
       const { guild, member: invoker } = interaction;
-      const target = await guild.members.fetch(targetId).catch(() => null);
-      const rankProblem = await checkHierarchy(guild, invoker, targetId, target, false);
+      // Only "Unknown Member" means they left; any other lookup failure must
+      // not skip the rank checks.
+      const target = await lookupMember(() => guild.members.fetch(targetId));
+      if ('error' in target) return respond(interaction, target.error);
+      const rankProblem = await checkHierarchy(guild, invoker, targetId, target.member, false);
       if (rankProblem) return respond(interaction, rankProblem);
-      const issuer = await guild.members.fetch(warning.moderatorId).catch(() => null);
+      const issuer = await lookupMember(() => guild.members.fetch(warning.moderatorId));
+      if ('error' in issuer) return respond(interaction, issuer.error);
       const issuerProblem = revokeProblem({
         revokerId: invoker.id,
         issuerId: warning.moderatorId,
         botId: interaction.client.user.id,
         ownerId: guild.ownerId,
         revokerTop: invoker.roles.highest.position,
-        issuerTop: issuer ? issuer.roles.highest.position : null,
+        issuerTop: issuer.member ? issuer.member.roles.highest.position : null,
       });
       if (issuerProblem) return respond(interaction, issuerProblem);
 
-      if (!(await revokeWarning(prisma, warning.id, interaction.user.id)))
+      if (!(await revokeWarning(prisma, warning.id, interaction.user.id, reason)))
         return respond(interaction, `Warning \`${shortId(warning.id)}\` was already revoked.`);
 
-      await postModActionLog(interaction.client, {
+      const posted = await postModActionLog(interaction.client, {
         action: 'unwarn',
         moderatorId: interaction.user.id,
         targetId,
@@ -115,11 +120,14 @@ export class DelwarnCommand extends Command {
       });
       return respond(
         interaction,
-        `Revoked warning \`${shortId(warning.id)}\` for <@${targetId}>.`
+        joinReply(
+          `Revoked warning \`${shortId(warning.id)}\` for <@${targetId}>.`,
+          recordNote({ saveFailed: false, logFailed: posted === 'failed' })
+        )
       );
     } catch (error) {
       this.container.logger.error('/delwarn failed:', error);
-      return respond(interaction, 'Could not revoke the warning. Try again in a moment.');
+      return respond(interaction, "Couldn't revoke the warning. Try again in a moment.");
     }
   }
 }

@@ -1,7 +1,8 @@
 import { Events, Listener, container } from '@sapphire/framework';
-import { PermissionFlagsBits, type GuildMember, type Message } from 'discord.js';
+import { type GuildMember, type Message } from 'discord.js';
 import { config, automodConfig } from '../utils/config';
-import { imageSignatures, isRaidShaped, messageText } from '../utils/automod/signature';
+import { isHelper, isModerator } from '../utils/roles';
+import { imageAttachments, imageSignatures, isRaidShaped, messageText } from '../utils/automod/signature';
 import { imageFingerprints, fetchEvidence, type ImageFingerprint } from '../utils/automod/phash';
 import { ocrMessage } from '../utils/automod/ocr';
 import {
@@ -41,6 +42,12 @@ import {
   MAX_DELETE_PER_INCIDENT,
   countAlreadyDeleted,
 } from '../utils/automod/console';
+import {
+  mergeIntoRaidAlert,
+  recordRaidAutoAction,
+  reserveRaidAlert,
+  type EditableAlert,
+} from '../utils/automod/raidAlerts';
 
 /** Severity order, so a more severe detection can break through the alert cooldown. */
 const TIER_RANK: Record<Tier, number> = { none: 0, low: 1, medium: 2, high: 3, critical: 4 };
@@ -60,12 +67,16 @@ export class MessageCreateListener extends Listener {
     // Text-flooding and cross-channel question spam run independently of the
     // image automod below: they key off message text, not attachments. A
     // failure in either must not stop the image checks.
-    await this.runFlood(message).catch((error) =>
-      container.logger.error('Automod: flood detector failed:', error)
-    );
-    await this.runCrosspost(message).catch((error) =>
-      container.logger.error('Automod: crosspost detector failed:', error)
-    );
+    // Helpers are exempt from the text spam checks (canned replies in several
+    // help channels are their job), but their images are still checked.
+    if (!(message.member && isHelper(message.member))) {
+      await this.runFlood(message).catch((error) =>
+        container.logger.error('Automod: flood detector failed:', error)
+      );
+      await this.runCrosspost(message).catch((error) =>
+        container.logger.error('Automod: crosspost detector failed:', error)
+      );
+    }
 
     // Nothing below may run before the blocklist has loaded, or a confirmed
     // scam image reposted during startup would be scored as unknown.
@@ -88,6 +99,15 @@ export class MessageCreateListener extends Listener {
     const contentIds = unvetted.flatMap((i) => (i.contentId ? [i.contentId] : []));
     const hashes = unvetted.flatMap((i) => (i.hash ? [i.hash] : []));
     const block = checkBlocklist(fp.contentIds, hashes);
+    // The image moderators should see: the one that matched the blocklist (it
+    // may be any of up to 10), otherwise the first.
+    const shownImage = Math.max(
+      0,
+      fp.images.findIndex((i) => {
+        const hit = checkBlocklist(i.contentId ? [i.contentId] : [], i.hash && !vetted(i) ? [i.hash] : []);
+        return hit.exact !== null || hit.near !== null;
+      })
+    );
     // Skip only when EVERY image is a moderator-vetted exact image: one
     // allowlisted picture must not carry a scam image through with it.
     if (fp.images.length === imageCount && unvetted.length === 0 && block.exact !== 'scam') {
@@ -268,6 +288,26 @@ export class MessageCreateListener extends Listener {
       learning: learning && (tier === 'none' || (tier === 'low' && !automodConfig.logLowConfidence)),
     });
 
+    // One alert per raid: if moderators already have an open alert for this
+    // image, fold this incident into it instead of posting another. Done
+    // before the (slow) auto-actions so raiders posting at the same moment
+    // land in one alert. The author is added to the accounts its buttons act
+    // on only if the post had the raid shape or the bot is confident.
+    const rank = TIER_RANK[tier];
+    const mergedInto = mergeIntoRaidAlert(incident, {
+      authorIsRaider: raidShaped || tier === 'high' || tier === 'critical',
+      now,
+    });
+    let group: ReturnType<typeof reserveRaidAlert> | null = null;
+    if (mergedInto) {
+      // Moderators are told in the open alert: same cooldown as a new alert.
+      markAlerted(message.author.id, now, rank);
+    } else if (shouldAlert(message.author.id, now, rank)) {
+      markAlerted(message.author.id, now, rank);
+      // Reserved before sending, so raiders arriving meanwhile join this alert.
+      group = reserveRaidAlert({ incident, now });
+    }
+
     // Tiered enforcement, capped at the approved ceiling: only an exact
     // confirmed-scam match (the sole path to `critical`) auto-bans; `high`
     // times out and deletes; medium/low alert only and wait for a human.
@@ -277,7 +317,7 @@ export class MessageCreateListener extends Listener {
     let evidence: Buffer | undefined;
     if (tier === 'critical' || tier === 'high') {
       // Grab a copy of the image first: once deleted, moderators can't see it.
-      const evidenceFetch = fetchEvidence(message);
+      const evidenceFetch = fetchEvidence(message, shownImage);
       const attempted = Math.min(
         messages.length,
         countAlreadyDeleted(messages) + MAX_DELETE_PER_INCIDENT
@@ -293,7 +333,7 @@ export class MessageCreateListener extends Listener {
         );
         const deleted = await deleteIncidentMessages(container.client, incident).catch(() => 0);
         autoAction = { attempted, deleted, banned };
-        incident.autoBanned = banned;
+        if (banned) incident.autoBannedUserIds = [message.author.id];
       } else {
         // Time out first so the raider stops posting while deletes run.
         const timedOut = timeoutMember(message.guild, message.author.id, `Automod: ${reason}`).catch(
@@ -302,12 +342,20 @@ export class MessageCreateListener extends Listener {
         evidence = await evidenceFetch;
         const deleted = await deleteIncidentMessages(container.client, incident).catch(() => 0);
         autoAction = { attempted, deleted, timedOut: await timedOut };
-        incident.autoTimedOut = autoAction.timedOut;
+        if (autoAction.timedOut) incident.autoTimedOutUserIds = [message.author.id];
       }
     }
 
-    const rank = TIER_RANK[tier];
-    if (!shouldAlert(message.author.id, now, rank)) {
+    const evidenceRef = {
+      image: evidence,
+      previewUrl: imageAttachments(message)[shownImage]?.proxyURL,
+    };
+
+    if (mergedInto) {
+      await recordRaidAutoAction(mergedInto, incident, autoAction, evidenceRef);
+      return;
+    }
+    if (!group) {
       container.logger.info(
         `Automod: alert for ${message.author.id} suppressed by cooldown (score ${score}, ${tier})${
           autoAction ? `; auto-action: ${JSON.stringify(autoAction)}` : ''
@@ -315,12 +363,10 @@ export class MessageCreateListener extends Listener {
       );
       return;
     }
-    markAlerted(message.author.id, now, rank);
-
-    await this.postAlert(message, incident, autoAction, {
-      image: evidence,
-      previewUrl: message.attachments.first()?.proxyURL,
-    });
+    if (group.id) await recordRaidAutoAction(group.id, incident, autoAction, evidenceRef);
+    const sent = await this.postAlert(message, incident, autoAction, evidenceRef);
+    if (sent) await group.attach(sent.message, sent.member);
+    else group.cancel();
   }
 
   /**
@@ -370,6 +416,7 @@ export class MessageCreateListener extends Listener {
           `Automod: ${incident.reason}`
         ).catch(() => false),
       };
+    if (autoAction?.timedOut) incident.autoTimedOutUserIds = [message.author.id];
 
     await this.postAlert(message, incident, autoAction);
   }
@@ -441,10 +488,7 @@ export class MessageCreateListener extends Listener {
   }
 
   private isImmune(member: GuildMember): boolean {
-    if (member.permissions.has(PermissionFlagsBits.ManageMessages)) return true;
-    return automodConfig.immuneRoleIds.some((roleId) =>
-      member.roles.cache.has(roleId)
-    );
+    return isModerator(member);
   }
 
   /** Whether a member is still within the configured "new member" window. */
@@ -460,7 +504,7 @@ export class MessageCreateListener extends Listener {
     incident: Incident,
     autoAction: AutoActionResult | null,
     evidence?: { image?: Buffer; previewUrl?: string }
-  ): Promise<void> {
+  ): Promise<{ message: EditableAlert; member: GuildMember | null } | null> {
     const channel = await container.client.channels
       .fetch(config.modLogChannelId)
       .catch(() => null);
@@ -468,7 +512,7 @@ export class MessageCreateListener extends Listener {
       container.logger.warn(
         `Automod: logs.modChannelId ${config.modLogChannelId} is not a sendable channel; cannot post alert.`
       );
-      return;
+      return null;
     }
 
     const member =
@@ -476,7 +520,8 @@ export class MessageCreateListener extends Listener {
       (await message.guild.members.fetch(message.author.id).catch(() => null));
 
     try {
-      await channel.send(buildAlertPayload(incident, member, autoAction, evidence));
+      const sent = await channel.send(buildAlertPayload(incident, member, autoAction, evidence));
+      return { message: sent, member };
     } catch (error) {
       // The auto-action (if any) already happened; make sure it is not lost.
       container.logger.error(
@@ -485,6 +530,7 @@ export class MessageCreateListener extends Listener {
         }`,
         error
       );
+      return null;
     }
   }
 }

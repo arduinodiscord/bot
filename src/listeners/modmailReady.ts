@@ -1,6 +1,8 @@
 import { Events, Listener } from '@sapphire/framework';
-import { ChannelType, PermissionFlagsBits, type Client } from 'discord.js';
+import { ChannelType, PermissionFlagsBits, type Client, type Guild } from 'discord.js';
 import { config, DATABASE_URL, modmailConfig } from '../utils/config';
+import { nonStaffViewers } from '../utils/modmail/permissions';
+import { postModmailLog } from '../utils/modmail/service';
 import { startModmailSweep } from '../utils/modmail/sweep';
 import { onSettingChange } from '../utils/settings/store';
 
@@ -31,11 +33,15 @@ export class ModmailReadyListener extends Listener {
     // Re-check whenever a modmail channel setting changes, so a bad live
     // change is reported right away.
     let pending: NodeJS.Timeout | null = null;
-    onSettingChange('modmail', (change) => {
-      if (change.key !== 'modmail.channelId' && change.key !== 'modmail.logChannelId') return;
+    const recheck = () => {
       if (pending) clearTimeout(pending);
       pending = setTimeout(() => void this.report(client), 2000);
+    };
+    onSettingChange('modmail', (change) => {
+      if (change.key === 'modmail.channelId' || change.key === 'modmail.logChannelId') recheck();
     });
+    // Who counts as staff changed: re-run the visibility check.
+    onSettingChange('roles.moderatorRoleIds', recheck);
     await this.report(client);
   }
 
@@ -102,5 +108,44 @@ export class ModmailReadyListener extends Listener {
     } else {
       logger.warn('Modmail: modmail.logChannelId is not set; transcripts are kept in the database only.');
     }
+
+    await this.checkVisibility(client, guild);
+  }
+
+  /**
+   * Tickets must be staff-only. Warn (log + one message in the log channel)
+   * when @everyone or a role that isn't a moderator role and lacks Moderate
+   * Members can view the modmail channel or the log channel. In forum mode
+   * every post is readable by anyone who can view the forum.
+   */
+  private async checkVisibility(client: Client<true>, guild: Guild): Promise<void> {
+    await guild.roles.fetch().catch(() => undefined);
+    const problems: string[] = [];
+    const check = async (id: string, what: string) => {
+      const channel = await guild.channels.fetch(id).catch(() => null);
+      if (!channel) return;
+      const viewers = nonStaffViewers(
+        [...guild.roles.cache.values()].map((role) => ({
+          id: role.id,
+          name: role.name,
+          canView: channel.permissionsFor(role).has(P.ViewChannel),
+          isAdmin: role.permissions.has(P.Administrator),
+          hasBanMembers: role.permissions.has(P.BanMembers),
+          isOwnBotRole: role.tags?.botId === client.user.id,
+        })),
+        [...config.moderatorRoleIds, ...config.managerRoleIds],
+        guild.id
+      );
+      if (viewers.length > 0)
+        problems.push(`${what} <#${channel.id}> can be viewed by non-staff roles: ${viewers.join(', ')}.`);
+    };
+    await check(modmailConfig.channelId, 'The modmail channel');
+    if (modmailConfig.logChannelId) await check(modmailConfig.logChannelId, 'The modmail log channel');
+    if (problems.length === 0) return;
+    const text =
+      `Modmail privacy warning: ${problems.join(' ')} ` +
+      'Tickets and transcripts should be visible to moderators only (roles.moderatorRoleIds and managers; not helpers).';
+    this.container.logger.warn(text.replace(/<#(\d+)>/g, '$1'));
+    await postModmailLog(client, text);
   }
 }

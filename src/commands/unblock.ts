@@ -18,7 +18,7 @@ export class UnblockCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .setContexts(InteractionContextType.Guild)
         .addUserOption((option) =>
           option.setName('user').setDescription('User to unblock').setRequired(true)
@@ -39,7 +39,7 @@ export class UnblockCommand extends Command {
       );
     } catch (error) {
       this.container.logger.error('Modmail: unblocking failed:', error);
-      return ephemeral(interaction, 'Unblocking failed. Check the logs.');
+      return ephemeral(interaction, 'Unblocking failed. Check the bot logs.');
     }
   }
 }

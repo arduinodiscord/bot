@@ -3,9 +3,9 @@ import {
   EmbedBuilder,
   InteractionContextType,
   MessageFlags,
-  PermissionFlagsBits,
 } from 'discord.js';
 import { config } from '../utils/config';
+import { isHelperInteraction } from '../utils/interactionRoles';
 import tags from '../utils/tags';
 import { resolveTag } from '../utils/resolveTag';
 import universalEmbed from '../utils/embed';
@@ -83,17 +83,16 @@ export class TagCommand extends Command {
     const payload = resolveTag(tagName, user?.id);
     if (!tag || !payload)
       return interaction.reply({
-        content: 'That tag does not exist.',
+        content: "That tag doesn't exist. Pick one from the list.",
         flags: MessageFlags.Ephemeral,
       });
 
-    const isStaff =
-      interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages) ??
-      false;
+    // Helpers and moderators skip the cooldown: posting tags is their job.
+    const isStaff = isHelperInteraction(interaction);
     const wait = isStaff ? 0 : cooldown.remaining(interaction.user.id);
     if (wait > 0)
       return interaction.reply({
-        content: `Please wait ${Math.ceil(wait / 1000)}s before posting another tag.`,
+        content: `Wait ${Math.ceil(wait / 1000)}s before posting another tag.`,
         flags: MessageFlags.Ephemeral,
       });
     if (!isStaff) cooldown.record(interaction.user.id);
@@ -127,8 +126,14 @@ export class TagCommand extends Command {
       : null;
     if (!botCommandsChannel?.isSendable())
       return interaction.editReply({
-        content: 'The bot-commands channel is unavailable.',
+        content: "I can't reach the bot-commands channel. Let a moderator know.",
       });
+
+    // Posted by the bot, not as a reply, so say who asked for it when it's
+    // aimed at someone else. allowedMentions above means only the target is
+    // pinged, never the requester.
+    if (user && user.id !== interaction.user.id)
+      message.content = `${message.content ?? ''}\nRequested by <@${interaction.user.id}>`;
 
     try {
       await botCommandsChannel.send(message);
@@ -138,7 +143,7 @@ export class TagCommand extends Command {
         error
       );
       return interaction.editReply({
-        content: `I couldn't post that tag in <#${config.botCommandsChannelId}> (I may be missing permissions there). Please let a moderator know.`,
+        content: `I couldn't post that tag in <#${config.botCommandsChannelId}>. I may be missing permissions there. Let a moderator know.`,
       });
     }
 
@@ -159,7 +164,7 @@ export class TagCommand extends Command {
           embeds: [
             new EmbedBuilder(universalEmbed)
               .setTitle('Information for you')
-              .setDescription(`A helper posted information for you in <#${config.botCommandsChannelId}>.`),
+              .setDescription(`<@${interaction.user.id}> posted some information for you in <#${config.botCommandsChannelId}>.`),
           ],
           allowedMentions: { users: [user.id] },
         })

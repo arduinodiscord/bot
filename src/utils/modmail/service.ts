@@ -38,11 +38,12 @@ import {
 import { modmailHooks } from './hooks';
 import { KeyedLock } from './keyedLock';
 import { PendingOpens } from './pending';
-import { ticketRateLimit } from './rateLimit';
+import { SlidingWindow, ticketRateLimit } from './rateLimit';
+import { describeDropped, planUpload, uploadLimitBytes, withUploadedUrls, type DroppedFile } from './attachments';
 import type { RenderedTagSnippet } from './snippets';
 import { closeIsDue, scheduleClose, userMessageCancelsClose } from './state';
 import * as store from './store';
-import { countByDirection, formatTranscript, transcriptFileName } from './transcript';
+import { countByDirection, editRecordText, formatTranscript, transcriptFileName } from './transcript';
 import type {
   IncomingUserMessage,
   MessageRecord,
@@ -65,9 +66,19 @@ export const pendingOpens = new PendingOpens();
 /** Serialises opening per member, so racing DMs can't open two tickets. */
 const userLocks = new KeyedLock();
 
-/** Files above this are linked instead of re-uploaded (bot upload limit is 10 MiB). */
-const MAX_FORWARD_BYTES = 8 * 1024 * 1024;
-const MAX_FORWARD_FILES = 10;
+/**
+ * Ticket waves (a raid DMing the bot): at most this many member-opened
+ * tickets across everyone per window; past it, members are told modmail is
+ * busy. /contact is not limited. In memory, so a restart resets it.
+ */
+export const GLOBAL_OPEN_LIMIT = 10;
+export const GLOBAL_OPEN_WINDOW_MS = 10 * 60_000;
+const globalOpens = new SlidingWindow(GLOBAL_OPEN_LIMIT, GLOBAL_OPEN_WINDOW_MS);
+let waveWarnedAt = -Infinity;
+
+/** The staff role is pinged at most this often; later tickets open without a ping. */
+export const ROLE_PING_INTERVAL_MS = 5 * 60_000;
+let lastRolePingAt = -Infinity;
 
 const log = () => container.logger;
 
@@ -122,37 +133,49 @@ export async function fetchTicketThread(
   return channel;
 }
 
-/** Files that can be re-uploaded (size-capped), as discord.js file inputs. */
-function forwardableFiles(attachments: readonly StoredAttachment[]) {
-  return attachments
-    .filter((a) => a.size <= MAX_FORWARD_BYTES)
-    .slice(0, MAX_FORWARD_FILES)
-    .map((a) => ({ attachment: a.url, name: a.name }));
-}
+/** discord.js file inputs for re-uploading stored attachments. */
+const asFiles = (attachments: readonly StoredAttachment[]) =>
+  attachments.map((a) => ({ attachment: a.url, name: a.name }));
 
-/** Send to the thread, retrying without files if the re-upload fails. */
-async function sendToThread(
+/**
+ * Send to the thread, re-uploading the files that fit the server's upload
+ * limit (the embed links all of them), and retrying without files if the
+ * upload fails. Returns the thread message id and the attachments to store:
+ * re-uploaded files point at their copy in the thread, which lives as long
+ * as the thread, rather than at the member's DM, which they can delete.
+ */
+async function postToThread(
   thread: ThreadChannel,
   embed: APIEmbed,
   attachments: readonly StoredAttachment[] = []
-): Promise<string | null> {
-  const files = forwardableFiles(attachments);
+): Promise<{ id: string; attachments: StoredAttachment[] } | null> {
+  const { upload } = planUpload(attachments, uploadLimitBytes(thread.guild.premiumTier));
   try {
-    const sent = await thread.send({ embeds: [embed], files, allowedMentions: { parse: [] } });
-    return sent.id;
+    const sent = await thread.send({ embeds: [embed], files: asFiles(upload), allowedMentions: { parse: [] } });
+    return { id: sent.id, attachments: withUploadedUrls(attachments, upload, [...sent.attachments.values()]) };
   } catch (error) {
-    if (files.length === 0) {
+    if (upload.length === 0) {
       log().warn(`Modmail: posting to thread ${thread.id} failed:`, error);
       return null;
     }
+    log().info(`Modmail: re-uploading files to thread ${thread.id} failed, sending links only:`, error);
     const sent = await thread
       .send({ embeds: [embed], allowedMentions: { parse: [] } })
       .catch((retryError) => {
         log().warn(`Modmail: posting to thread ${thread.id} failed:`, retryError);
         return null;
       });
-    return sent?.id ?? null;
+    return sent ? { id: sent.id, attachments: [...attachments] } : null;
   }
+}
+
+/** postToThread when only the message id matters. */
+async function sendToThread(
+  thread: ThreadChannel,
+  embed: APIEmbed,
+  attachments: readonly StoredAttachment[] = []
+): Promise<string | null> {
+  return (await postToThread(thread, embed, attachments))?.id ?? null;
 }
 
 /** Record and post a bookkeeping line; never throws. */
@@ -205,6 +228,74 @@ export async function checkTicketLimit(
   if (ticketLimit <= 0) return { ok: true };
   const times = await store.recentUserOpenedTimes(prisma, userId, new Date(now - ticketLimitWindowMs));
   return ticketRateLimit(times, now, { max: ticketLimit, windowMs: ticketLimitWindowMs });
+}
+
+/** Shown to a member while the global open limit is hit. */
+export const BUSY_MESSAGE = 'Modmail is busy right now. Try again in a few minutes.';
+
+/**
+ * Whether members may open new tickets right now (the global wave limit).
+ * Only a hint, used before showing the confirm prompt: the slot is taken
+ * atomically by openTicketAsMember. A refusal is reported (see warnWave).
+ */
+export function globalOpenAllowed(client: Client, now = Date.now()): boolean {
+  if (globalOpens.allows('all', now)) return true;
+  warnWave(client, now);
+  return false;
+}
+
+/**
+ * Open (or reuse) the member's own ticket, holding a slot of the global
+ * wave limit. The slot is reserved synchronously before anything is
+ * awaited, so a burst of concurrent confirms can't all slip past the
+ * check; it is given back if no new ticket was created. Returns null when
+ * the limit is reached and the member has no open ticket.
+ */
+export async function openTicketAsMember(
+  client: Client,
+  userId: string
+): Promise<{ ticket: TicketRecord; thread: ThreadChannel; created: boolean } | null> {
+  let result: { ticket: TicketRecord; thread: ThreadChannel; created: boolean } | null = null;
+  const outcome = await globalOpens.withSlot('all', async () => {
+    result = await openTicket(client, { userId, openedBy: userId });
+    return result.created;
+  });
+  if (outcome === 'full') {
+    // An already-open ticket doesn't need a slot.
+    const existing = await getOpenTicket(userId);
+    if (existing) return openTicket(client, { userId, openedBy: userId });
+    warnWave(client);
+    return null;
+  }
+  return result;
+}
+
+/** Log and post the first wave-limit refusal in each window. */
+function warnWave(client: Client, now = Date.now()): void {
+  if (now - waveWarnedAt >= GLOBAL_OPEN_WINDOW_MS) {
+    waveWarnedAt = now;
+    const text = `Modmail: more than ${GLOBAL_OPEN_LIMIT} tickets opened in ${GLOBAL_OPEN_WINDOW_MS / 60_000} minutes. New tickets are refused until it slows down (members are told to try again later).`;
+    log().warn(text);
+    void postModmailLog(client, text);
+  }
+}
+
+/**
+ * Post a line to the modmail log channel (modmail.logChannelId). Returns
+ * the message id, or null when unset or unreachable. Never throws.
+ */
+export async function postModmailLog(client: Client, text: string): Promise<string | null> {
+  const id = modmailConfig.logChannelId;
+  if (!id) return null;
+  try {
+    const channel = await client.channels.fetch(id);
+    if (!channel?.isSendable()) return null;
+    const sent = await channel.send({ embeds: [systemEmbed(text)], allowedMentions: { parse: [] } });
+    return sent.id;
+  } catch (error) {
+    log().warn(`Modmail: posting to the log channel ${id} failed:`, error);
+    return null;
+  }
 }
 
 // --- Opening ---
@@ -260,11 +351,21 @@ async function createTicketThread(
 ): Promise<ThreadChannel> {
   const parent = await client.channels.fetch(modmailConfig.channelId).catch(() => null);
   const name = `${clip(username, 80)}-${info.userId.slice(-4)}`;
-  // Ping only for tickets the member opened; staff opening one already know.
-  const ping =
-    modmailConfig.pingRoleId && !info.openedByStaffId ? `<@&${modmailConfig.pingRoleId}>` : undefined;
+  // Ping only for tickets the member opened (staff opening one already
+  // know), and at most once per ROLE_PING_INTERVAL_MS so a wave of tickets
+  // doesn't ping the staff role over and over.
+  let content: string | undefined;
+  if (modmailConfig.pingRoleId && !info.openedByStaffId) {
+    const now = Date.now();
+    if (now - lastRolePingAt >= ROLE_PING_INTERVAL_MS) {
+      lastRolePingAt = now;
+      content = `<@&${modmailConfig.pingRoleId}>`;
+    } else {
+      content = `No role ping: the role was pinged for a ticket less than ${ROLE_PING_INTERVAL_MS / 60_000} minutes ago.`;
+    }
+  }
   const firstMessage = {
-    ...(ping ? { content: ping } : {}),
+    ...(content ? { content } : {}),
     embeds: [userInfoCardEmbed(info)],
     components: [ticketButtons()],
     allowedMentions: { roles: modmailConfig.pingRoleId ? [modmailConfig.pingRoleId] : [] },
@@ -337,7 +438,21 @@ export function openTicket(
     const origin = input.openedBy === input.userId ? 'user' : 'staff';
     const info = await gatherUserInfo(client, guild, input.userId, origin === 'staff' ? input.openedBy : null);
     const user = await client.users.fetch(input.userId);
-    const thread = await createTicketThread(client, info, user.username);
+    let thread: ThreadChannel;
+    try {
+      thread = await createTicketThread(client, info, user.username);
+    } catch (error) {
+      if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.MaximumActiveThreads) {
+        const text =
+          "Modmail: can't open a ticket: the server has reached Discord's limit of active threads (error 160006). Archive or close some threads.";
+        log().error(text);
+        void postModmailLog(client, text);
+        throw new ModmailError(
+          "Can't open a ticket: the server has reached Discord's limit of active threads. Archive some threads and try again."
+        );
+      }
+      throw error;
+    }
 
     let ticket: TicketRecord;
     try {
@@ -348,6 +463,14 @@ export function openTicket(
       });
     } catch (error) {
       await thread.delete('Modmail: saving the ticket failed').catch(() => undefined);
+      // The one-open-ticket-per-user index caught a duplicate (another
+      // process opened one first): use that ticket instead.
+      if (store.isUniqueViolation(error)) {
+        const winner = await store.findOpenTicketByUser(prisma, input.userId);
+        const winnerThread = winner ? await fetchTicketThread(client, winner) : null;
+        if (winner && winnerThread && winnerThread !== 'missing')
+          return { ticket: winner, thread: winnerThread, created: false };
+      }
       throw error;
     }
     await store
@@ -390,7 +513,7 @@ export async function relayUserMessage(
     await systemLine(client, ticket, 'Scheduled close cancelled: the user replied.', { thread });
   }
 
-  const threadMessageId = await sendToThread(
+  const posted = await postToThread(
     thread,
     userMessageThreadEmbed({
       authorName: author.displayName,
@@ -398,10 +521,11 @@ export async function relayUserMessage(
       content: message.content,
       attachments: message.attachments,
       stickers: message.stickers,
+      sentAt: message.createdAt,
     }),
     message.attachments
   );
-  if (!threadMessageId) return { ok: false, threadMissing: false };
+  if (!posted) return { ok: false, threadMissing: false };
 
   const record = await store.addMessage(prisma, {
     ticketId: ticket.id,
@@ -409,31 +533,67 @@ export async function relayUserMessage(
     authorId: author.id,
     authorName: author.displayName,
     content: message.content,
-    attachments: message.attachments,
+    attachments: posted.attachments,
     discordMessageId: message.id,
-    threadMessageId,
+    threadMessageId: posted.id,
+    createdAt: message.createdAt,
   });
   void modmailHooks.emit('message', { ticket, message: record });
   return { ok: true, record };
 }
 
-/** A member edited a relayed DM: update the transcript and note it in the thread. */
+/** Relayed edits per member per minute; more are dropped (an edit loop could flood the thread). */
+const EDIT_LIMIT = 5;
+const EDIT_WINDOW_MS = 60_000;
+const editLimiter = new SlidingWindow(EDIT_LIMIT, EDIT_WINDOW_MS);
+/** Members whose dropped edits were already logged this window (one log line each). */
+const editDropLogged = new Set<string>();
+
+/**
+ * A member edited a relayed DM. The entry shows the latest text and a
+ * system entry keeps the text before the edit, so the transcript has the
+ * original and every edit. Edits from blocked members aren't relayed.
+ */
 export async function relayUserEdit(
   client: Client,
+  authorId: string,
   discordMessageId: string,
   newContent: string,
   editedAt = new Date()
 ): Promise<boolean> {
   const prisma = requireDb();
   const entry = await store.findUserMessageByDiscordId(prisma, discordMessageId);
-  if (!entry || entry.ticket.status !== 'open' || entry.content === newContent) return false;
+  if (!entry || entry.authorId !== authorId || entry.ticket.status !== 'open' || entry.content === newContent)
+    return false;
+  if (await activeBlock(authorId)) return false;
+  if (!editLimiter.take(authorId)) {
+    if (!editDropLogged.has(authorId)) {
+      editDropLogged.add(authorId);
+      log().warn(`Modmail: dropping DM edits from ${authorId} (more than ${EDIT_LIMIT} a minute).`);
+    }
+    return false;
+  }
+  editDropLogged.delete(authorId);
+
   await store.updateMessageContent(prisma, entry.id, newContent, editedAt);
   const thread = await fetchTicketThread(client, entry.ticket);
-  if (thread && thread !== 'missing')
-    await sendToThread(
-      thread,
-      userEditThreadEmbed({ authorName: entry.authorName ?? entry.authorId, before: entry.content, after: newContent })
-    );
+  const threadMessageId =
+    thread && thread !== 'missing'
+      ? await sendToThread(
+          thread,
+          userEditThreadEmbed({ authorName: entry.authorName ?? entry.authorId, before: entry.content, after: newContent })
+        )
+      : null;
+  const record = await store.addMessage(prisma, {
+    ticketId: entry.ticketId,
+    direction: 'system',
+    authorId,
+    authorName: 'system',
+    content: editRecordText(entry.createdAt, entry.content, newContent),
+    threadMessageId,
+    createdAt: editedAt,
+  });
+  void modmailHooks.emit('message', { ticket: entry.ticket, message: record });
   return true;
 }
 
@@ -459,11 +619,14 @@ export async function sendStaffReply(
   client: Client,
   ticket: TicketRecord,
   input: StaffReplyInput
-): Promise<{ delivered: boolean; record: MessageRecord }> {
+): Promise<{ delivered: boolean; record: MessageRecord; droppedFiles: DroppedFile[] }> {
   const prisma = requireDb();
   if (ticket.status !== 'open') throw new ModmailError('This ticket is closed.');
   const guild = await homeGuild(client);
-  const attachments = input.attachments ?? [];
+  const attachments = input.tagSnippet ? [] : (input.attachments ?? []);
+  // DMs get the base upload limit; server boosts don't apply there.
+  const plan = planUpload(attachments, uploadLimitBytes(null));
+  const droppedFiles = [...plan.dropped];
 
   const dmPayload = input.tagSnippet
     ? {
@@ -479,28 +642,33 @@ export async function sendStaffReply(
             guildIconUrl: guild?.iconURL() ?? null,
           }),
         ],
-        files: forwardableFiles(attachments),
       };
 
   let dmMessageId: string | null = null;
   let sentAttachments: StoredAttachment[] = attachments;
-  try {
-    const user = await client.users.fetch(ticket.userId);
-    const sent = await user.send({ ...dmPayload, allowedMentions: { parse: [] } });
-    dmMessageId = sent.id;
-    if (sent.attachments.size > 0)
-      sentAttachments = [...sent.attachments.values()].map((a) => ({
-        name: a.name,
-        url: a.url,
-        size: a.size,
-        contentType: a.contentType ?? null,
-      }));
-  } catch (error) {
-    log().info(`Modmail: DM to ${ticket.userId} failed:`, error);
+  const user = await client.users.fetch(ticket.userId).catch(() => null);
+  if (user) {
+    try {
+      const sent = await user.send({ ...dmPayload, files: asFiles(plan.upload), allowedMentions: { parse: [] } });
+      dmMessageId = sent.id;
+      sentAttachments = withUploadedUrls(attachments, plan.upload, [...sent.attachments.values()]);
+    } catch (error) {
+      log().info(`Modmail: DM to ${ticket.userId} failed${plan.upload.length ? ' (with files)' : ''}:`, error);
+      // Maybe only the files were the problem: send the text alone.
+      if (plan.upload.length > 0) {
+        const sent = await user.send({ ...dmPayload, allowedMentions: { parse: [] } }).catch(() => null);
+        if (sent) {
+          dmMessageId = sent.id;
+          droppedFiles.push(...plan.upload.map((a) => ({ name: a.name, reason: 'upload failed' as const })));
+        }
+      }
+    }
   }
   const delivered = dmMessageId !== null;
 
-  const content = input.tagSnippet ? input.tagSnippet.text : input.content;
+  const text = input.tagSnippet ? input.tagSnippet.text : input.content;
+  const undeliveredNote =
+    delivered && droppedFiles.length > 0 ? `\n[Files not delivered: ${describeDropped(droppedFiles)}]` : '';
   const thread = await fetchTicketThread(client, ticket);
   const threadMessageId =
     thread && thread !== 'missing'
@@ -509,10 +677,11 @@ export async function sendStaffReply(
           staffReplyThreadEmbed({
             staff: input.staff,
             anonymous: input.anonymous,
-            content,
+            content: text,
             attachments: sentAttachments,
             delivered,
             label: input.label,
+            droppedFiles: delivered ? describeDropped(droppedFiles) : undefined,
           })
         )
       : null;
@@ -523,13 +692,13 @@ export async function sendStaffReply(
     authorId: input.staff.id,
     authorName: input.staff.displayName,
     anonymous: input.anonymous,
-    content: delivered ? content : `[NOT DELIVERED] ${content}`,
+    content: delivered ? text + undeliveredNote : `[NOT DELIVERED] ${text}`,
     attachments: sentAttachments,
     discordMessageId: dmMessageId,
     threadMessageId,
   });
   void modmailHooks.emit('message', { ticket, message: record });
-  return { delivered, record };
+  return { delivered, record, droppedFiles: delivered ? droppedFiles : [] };
 }
 
 /** An internal note: posted to the thread and stored, never sent to the member. */
@@ -631,16 +800,75 @@ async function postTranscript(client: Client, ticket: TicketRecord, scheduled: b
     }
     const userTag = user?.tag ?? ticket.userId;
     const text = formatTranscript(ticket, messages, userTag);
-    await channel.send({
+    const sent = await channel.send({
       embeds: [closeSummaryEmbed({ ticket, userTag, counts: countByDirection(messages), scheduled })],
       files: [new AttachmentBuilder(Buffer.from(text, 'utf8'), { name: transcriptFileName(ticket) })],
       allowedMentions: { parse: [] },
     });
+    // So the retention sweep can delete it along with the ticket.
+    await store
+      .setTranscriptMessage(prisma, ticket.id, sent.channelId, sent.id)
+      .catch((error) => log().warn(`Modmail: saving the transcript message id of ticket ${ticket.id} failed:`, error));
     return true;
   } catch (error) {
     log().error(`Modmail: posting the transcript of ticket ${ticket.id} failed:`, error);
     return false;
   }
+}
+
+// --- Retention ---
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Most expired tickets deleted per pass (each costs a few Discord calls). */
+const RETENTION_BATCH = 50;
+
+const isGone = (error: unknown) =>
+  error instanceof DiscordAPIError &&
+  (error.status === 404 ||
+    error.code === RESTJSONErrorCodes.UnknownChannel ||
+    error.code === RESTJSONErrorCodes.UnknownMessage);
+
+/**
+ * Delete closed tickets past modmail.retentionDays: first their Discord
+ * copies (the staff thread and the transcript in the log channel), then the
+ * database rows. The rows go even if a Discord copy couldn't be deleted (the
+ * database promise comes first); what's left is logged for staff to remove.
+ * Returns how many tickets were deleted.
+ */
+export async function pruneExpiredTickets(client: Client, now = Date.now()): Promise<number> {
+  const prisma = getPrisma();
+  if (!prisma) return 0;
+  const cutoff = new Date(now - modmailConfig.retentionDays * DAY_MS);
+  const expired = await store.expiredTickets(prisma, cutoff, RETENTION_BATCH);
+  for (const ticket of expired) {
+    const leftovers: string[] = [];
+    try {
+      const thread = await client.channels.fetch(ticket.threadId);
+      if (thread?.isThread()) await thread.delete('Modmail: ticket past retention');
+    } catch (error) {
+      if (!isGone(error)) {
+        leftovers.push(`thread ${ticket.threadId}`);
+        log().warn(`Modmail: deleting thread ${ticket.threadId} (retention) failed:`, error);
+      }
+    }
+    if (ticket.logChannelId && ticket.logMessageId) {
+      try {
+        const channel = await client.channels.fetch(ticket.logChannelId);
+        if (channel?.isTextBased()) await channel.messages.delete(ticket.logMessageId);
+      } catch (error) {
+        if (!isGone(error)) {
+          leftovers.push(`transcript message ${ticket.logMessageId} in channel ${ticket.logChannelId}`);
+          log().warn(`Modmail: deleting transcript message ${ticket.logMessageId} (retention) failed:`, error);
+        }
+      }
+    }
+    await store.deleteTicket(prisma, ticket.id);
+    if (leftovers.length > 0)
+      log().warn(
+        `Modmail: ticket ${ticket.id} was deleted past retention, but these Discord copies are left and should be deleted by hand: ${leftovers.join('; ')}.`
+      );
+  }
+  return expired.length;
 }
 
 /**
@@ -747,6 +975,11 @@ export async function blockUser(
   });
   pendingOpens.take(input.userId);
   await recordBlockAction(client, 'modmail-block', input.userId, input.by.id, input.reason, input.expiresAt);
+  void postModmailLog(
+    client,
+    `<@${input.by.id}> blocked <@${input.userId}> (\`${input.userId}\`) from modmail ${input.expiresAt ? `until <t:${Math.floor(input.expiresAt.getTime() / 1000)}:f>` : 'permanently'}.` +
+      (input.reason ? ` Reason: ${clip(input.reason, 500)}` : '')
+  );
   const open = await store.findOpenTicketByUser(prisma, input.userId);
   if (open)
     await systemLine(
@@ -770,7 +1003,7 @@ async function recordBlockAction(
   expiresAt: Date | null
 ): Promise<void> {
   const until = expiresAt ? `until ${expiresAt.toISOString()}` : action === 'modmail-block' ? 'permanent' : '';
-  const stored = [reason, until].filter(Boolean).join(' — ');
+  const stored = [reason, until].filter(Boolean).join('; ');
   const recordId = await logModerationAction(moderatorId, userId, action, stored);
   await postModActionLog(client, { action, moderatorId, targetId: userId, reason, recordId });
 }
@@ -784,6 +1017,7 @@ export async function unblockUser(
   const removed = await store.deleteBlock(prisma, input.userId);
   if (!removed) return false;
   await recordBlockAction(client, 'modmail-unblock', input.userId, input.by.id, null, null);
+  void postModmailLog(client, `<@${input.by.id}> unblocked <@${input.userId}> (\`${input.userId}\`) from modmail.`);
   const open = await store.findOpenTicketByUser(prisma, input.userId);
   if (open) await systemLine(client, open, `<@${input.by.id}> unblocked this user.`);
   return true;

@@ -1,15 +1,17 @@
 import { Events, Listener } from '@sapphire/framework';
+import { isTrusted } from '../utils/roles';
 import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
-  PermissionFlagsBits,
   type Message,
 } from 'discord.js';
 import { config } from '../utils/config';
 import tags, { type Tag, type TagSuggestion } from '../utils/tags';
 import universalEmbed from '../utils/embed';
+import { ChannelType } from 'discord.js';
+import { decoderCovers, isAskerInHelpThread } from '../utils/helpAssist/assist';
 
 interface Suggestion {
   tag: string;
@@ -104,18 +106,8 @@ export class TagSuggestListener extends Listener {
     if (message.guildId !== config.serverId) return;
     if (message.content.length < 10) return;
 
-    // Staff (Manage Messages) are exempt, matching automod's immunity.
-    if (message.member?.permissions.has(PermissionFlagsBits.ManageMessages))
-      return;
-
-    // Members holding a recognised role (Trusted and above) don't need suggestions.
-    // Self-assignable notification roles are intentionally excluded from
-    // suggest.immuneRoleIds so those members are still served suggestions.
-    if (
-      config.suggestImmuneRoleIds.length > 0 &&
-      config.suggestImmuneRoleIds.some((id) => message.member?.roles.cache.has(id))
-    )
-      return;
+    // Trusted members and up don't need suggestions.
+    if (message.member && isTrusted(message.member)) return;
 
     // Respect the ignore-channel list. Check both the message's channel and,
     // for threads, the parent channel so an entire forum can be suppressed.
@@ -126,6 +118,25 @@ export class TagSuggestListener extends Listener {
         : null;
       if (parentId && config.suggestIgnoreChannelIds.includes(parentId)) return;
     }
+
+    // The error decoder answers recognised errors in the asker's help post
+    // (with the tag button attached), so don't answer the same message twice.
+    const channel = message.channel;
+    if (
+      channel.isThread() &&
+      decoderCovers(
+        message.content,
+        isAskerInHelpThread({
+          parentId: channel.parentId,
+          ownerId: channel.ownerId,
+          authorId: message.author.id,
+          authorIsBot: false,
+          authorTrusted: false,
+          privateThread: channel.type === ChannelType.PrivateThread,
+        })
+      )
+    )
+      return;
 
     const suggestion = detect(message.content);
     if (!suggestion) return;

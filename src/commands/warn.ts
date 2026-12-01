@@ -3,6 +3,8 @@ import {
   InteractionContextType,
   MessageFlags,
   PermissionFlagsBits,
+  TimestampStyles,
+  time,
   type GuildMember,
 } from 'discord.js';
 import { getPrisma } from '../utils/db';
@@ -16,9 +18,24 @@ import {
   respond,
 } from '../utils/moderation/actions';
 import { clip, shortId } from '../utils/moderation/embeds';
-import { escalationDue, escalationWindowStart } from '../utils/moderation/escalation';
+import {
+  escalationDue,
+  escalationWindowStart,
+  existingTimeoutCovers,
+} from '../utils/moderation/escalation';
 import { formatDuration, parseTimeoutDuration } from '../utils/moderation/duration';
+import { joinReply, recordNote } from '../utils/moderation/outcome';
 import { countActiveWarnings } from '../utils/moderation/store';
+
+interface Escalation {
+  /** Line for the moderator's reply. */
+  message: string;
+  timedOut: boolean;
+  count: number;
+  duration: string;
+  /** Note about the escalation timeout's own record, if that partly failed. */
+  note?: string;
+}
 
 /** /warn: record a warning, DM the user, log it, and optionally escalate. */
 export class WarnCommand extends Command {
@@ -26,7 +43,7 @@ export class WarnCommand extends Command {
     super(context, {
       ...options,
       name: 'warn',
-      description: 'Warn a member: records it, DMs them and logs it.',
+      description: 'Warn a member. They get a DM and the warning goes in their history.',
     });
   }
 
@@ -35,7 +52,7 @@ export class WarnCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .setContexts(InteractionContextType.Guild)
         .addUserOption((option) =>
           option.setName('user').setDescription('Member to warn').setRequired(true)
@@ -57,7 +74,7 @@ export class WarnCommand extends Command {
     const denied = missingPermission(
       interaction,
       PermissionFlagsBits.ModerateMembers,
-      'Moderate Members',
+      'Timeout Members',
       false
     );
     if (denied) return respond(interaction, denied);
@@ -72,12 +89,13 @@ export class WarnCommand extends Command {
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    const recordId = await recordModAction(interaction.client, {
+    const recorded = await recordModAction(interaction.client, {
       action: 'warn',
       moderatorId: interaction.user.id,
       targetId: user.id,
       reason,
     });
+    const { recordId } = recorded;
 
     const escalation = recordId
       ? await this.escalate(target.member!, interaction.client.user.id)
@@ -88,36 +106,49 @@ export class WarnCommand extends Command {
       dm += `\nYou now have ${escalation.count} active warnings, so you have been timed out for ${escalation.duration}.`;
     const delivered = await notifyUser(user, dm);
 
-    const lines = [
-      recordId
-        ? `Warned <@${user.id}> (warning \`${shortId(recordId)}\`).`
-        : `Warned <@${user.id}>. No database is configured (or saving failed), so this warning is not stored and won't show in /warnings.`,
-      delivered ? 'They were notified by DM.' : "I couldn't DM them (their DMs may be closed).",
-    ];
-    if (escalation) lines.push(escalation.message);
-    return respond(interaction, lines.join('\n'));
+    const head = recordId
+      ? `Warned <@${user.id}> (warning \`${shortId(recordId)}\`).`
+      : recorded.saveFailed
+        ? `Warned <@${user.id}>, but saving the warning failed, so it won't show in /warnings and can't lead to an automatic timeout.`
+        : `Warned <@${user.id}>. No database is configured, so this warning is not stored and won't show in /warnings.`;
+    return respond(
+      interaction,
+      joinReply(
+        head,
+        delivered ? 'They were notified by DM.' : "I couldn't DM them (their DMs may be closed).",
+        escalation?.message,
+        // The save failure is already in the head line; only add the log note.
+        recordNote({ saveFailed: false, logFailed: recorded.logFailed }),
+        escalation?.note
+      )
+    );
   }
 
   /**
    * Auto-timeout when active warnings in the window reach the threshold.
    * Returns a line for the moderator's reply, or null when nothing happened.
    */
-  private async escalate(
-    member: GuildMember,
-    botId: string
-  ): Promise<{ message: string; timedOut: boolean; count: number; duration: string } | null> {
+  private async escalate(member: GuildMember, botId: string): Promise<Escalation | null> {
     const { threshold, windowDays } = warnEscalationConfig;
     const prisma = getPrisma();
     if (!prisma || threshold <= 0) return null;
 
-    const count = await countActiveWarnings(
-      prisma,
-      member.id,
-      escalationWindowStart(Date.now(), windowDays)
-    ).catch((error) => {
+    let count: number;
+    try {
+      count = await countActiveWarnings(
+        prisma,
+        member.id,
+        escalationWindowStart(Date.now(), windowDays)
+      );
+    } catch (error) {
       this.container.logger.error('Moderation: counting warnings failed:', error);
-      return 0;
-    });
+      return {
+        message: "I couldn't check their warning count, so no automatic timeout was given.",
+        timedOut: false,
+        count: 0,
+        duration: '',
+      };
+    }
     if (!escalationDue(count, threshold)) return null;
 
     const parsed = parseTimeoutDuration(warnEscalationConfig.duration);
@@ -126,15 +157,25 @@ export class WarnCommand extends Command {
         `Moderation: moderation.warnTimeoutDuration "${warnEscalationConfig.duration}" is invalid; skipping escalation.`
       );
       return {
-        message: `They have ${count} active warnings (threshold ${threshold}), but moderation.warnTimeoutDuration is invalid, so no timeout was applied.`,
+        message: `They have ${count} active warnings (limit ${threshold}), but the moderation.warnTimeoutDuration setting is invalid, so no timeout was given. A manager can fix it with /settings.`,
         timedOut: false,
         count,
         duration: '',
       };
     }
     const duration = formatDuration(parsed.ms);
-    const reason = `Automatic: ${count} active warnings in ${windowDays} days (threshold ${threshold})`;
 
+    // Never shorten a timeout a moderator already gave.
+    const existingUntil = member.communicationDisabledUntilTimestamp;
+    if (existingTimeoutCovers(existingUntil, Date.now(), parsed.ms))
+      return {
+        message: `They have ${count} active warnings (limit ${threshold}). They're already timed out until ${time(Math.floor(existingUntil! / 1000), TimestampStyles.ShortDateTime)}, which is longer than ${duration}, so I left that timeout alone.`,
+        timedOut: false,
+        count,
+        duration,
+      };
+
+    const reason = `Automatic: ${count} active warnings in ${windowDays} days (threshold ${threshold})`;
     const timedOut =
       member.moderatable &&
       (await member
@@ -147,24 +188,26 @@ export class WarnCommand extends Command {
 
     if (!timedOut)
       return {
-        message: `They have ${count} active warnings (threshold ${threshold}), but I couldn't time them out. Check my Moderate Members permission and role position.`,
+        message: `They have ${count} active warnings (limit ${threshold}), but I couldn't time them out. Check my Timeout Members permission and role position.`,
         timedOut: false,
         count,
         duration,
       };
 
-    await recordModAction(this.container.client, {
+    const recorded = await recordModAction(this.container.client, {
       action: 'timeout',
       moderatorId: botId,
       targetId: member.id,
       reason: `${reason} [${duration}]`,
       extra: [{ name: 'Duration', value: duration }],
     });
+    const note = recordNote(recorded);
     return {
-      message: `They reached ${count} active warnings (threshold ${threshold}), so I timed them out for ${duration}.`,
+      message: `They reached ${count} active warnings (limit ${threshold}), so I timed them out for ${duration}.`,
       timedOut: true,
       count,
       duration,
+      note: note ? `Automatic timeout: ${note.replace(/^Note: /, '')}` : undefined,
     };
   }
 }

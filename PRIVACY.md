@@ -21,7 +21,8 @@ The bot's source code is public at [github.com/arduinodiscord/bot](https://githu
 When you post in the server, the bot reads the message text and any image attachments. It uses them to:
 
 - **Detect scams and spam.** The bot fingerprints images and compares them with images posted by other accounts and in other channels. It reads text inside images using optical character recognition (OCR), which runs locally on our server, and looks for known scam words and links. It also detects the same message being pasted across many channels and rapid message flooding, and filters banned words, phishing links and unapproved server invites.
-- **Offer help.** It notices unformatted code or common help topics and offers a button that shows the relevant help article. It also checks whether a new help post includes enough detail.
+- **Offer help.** It notices unformatted code or common help topics and offers a button that shows the relevant help article. It also checks whether a new help post includes enough detail, explains common error messages, and checks whether images in a help post are readable (a cropped error screenshot is read with OCR; photos are measured for blur).
+- **Suggest similar solved posts.** It reads the titles and opening messages of public help posts that were marked solved in the last few months, to point new help posts to similar ones. This index is kept only in memory, rebuilt from Discord, and never saved.
 - **Preview linked messages** from the same server.
 
 This processing happens **in memory**. For cross-channel and cross-account comparison, recent message fingerprints and text are held in memory for a few minutes, and are then discarded. Message text and images are never written to a database or to disk.
@@ -42,13 +43,13 @@ The bot may also use your account age and the date you joined the server when ju
 
 ### Moderation
 
-Moderators can warn, time out, kick, ban, and unban members, and bulk-delete messages, through the bot's commands. When you are warned, timed out, kicked, or banned, the bot tries to send you a direct message saying so, with the reason. Each action is recorded (see below) and posted to a private moderator channel inside Discord.
+Moderators can warn, time out, kick, ban (permanently or for a set time), and unban members, and bulk-delete messages, through the bot's commands. When you are warned, timed out, kicked, or banned, the bot tries to send you a direct message saying so, with the reason (and, for a temporary ban, when it ends). Each action is recorded (see below) and posted to a private moderator channel inside Discord. Bans, kicks, and timeouts that moderators apply with Discord's own tools instead of the bot are read from the server's audit log and recorded the same way.
 
 ### Modmail (direct messages to the bot)
 
 You can contact the server staff privately by sending the bot a direct message. The bot asks you to confirm first, then opens a ticket: a private thread that only staff can see. Your messages are relayed into it, and staff replies are sent back to you by the bot. Staff can reply under their own name or anonymously as "Arduino Staff Team". They can also write internal notes on a ticket, which you do not see.
 
-Because a ticket can be about a report, an appeal, or a problem that takes days to resolve, **the conversation is saved**: your messages, staff replies, internal notes, and the names and links of any attachments (the files themselves are re-posted in the staff thread, not saved by the bot). If you edit a message, the saved copy is updated. When the ticket closes, a transcript is also posted to a private staff channel inside Discord.
+Because a ticket can be about a report, an appeal, or a problem that takes days to resolve, **the conversation is saved**: your messages, staff replies, internal notes, and the names and links of any attachments (the files themselves are re-posted in the staff thread, not saved by the bot). If you edit a message, the original text and each edit are saved. When the ticket closes, a transcript is also posted to a private staff channel inside Discord. A year after the ticket closes, the bot deletes the saved conversation, the staff thread (with the re-posted files), and that transcript.
 
 Staff can block a user from opening tickets, for example after abusive messages.
 
@@ -61,11 +62,12 @@ We run the database ourselves. It is not shared with any third party. The databa
 | Fingerprints of images a moderator **confirmed as scam or spam**, or marked as safe. A fingerprint is file size, image dimensions, and a 64-bit perceptual hash, with the moderator's ID. It is not the image, and the image cannot be rebuilt from it. | Recognise the same scam image when it is posted again. | Until a moderator removes it. |
 | Individual words read from images a moderator confirmed as scams (e.g. "airdrop", "withdraw"), not linked to any user. | Improve scam-word detection. | Until a moderator removes them. |
 | Automatic spam violations: user ID, time, and which rule matched (never the message itself). | Repeated spam within 48 hours leads to removal from the server. | 1 year, but only the last 48 hours count. |
-| Modmail tickets: your user ID, when the ticket was opened and closed and by whom, and the reason for closing. The full conversation: your messages, staff replies (including who sent an anonymous reply), internal staff notes, attachment names and links, your display name at the time, and when each message was sent or edited. | Letting staff follow up on reports, appeals, and questions. | Deleted 1 year after the ticket closes. Open tickets are kept while open. |
+| Modmail tickets: your user ID, when the ticket was opened and closed and by whom, and the reason for closing. The full conversation: your messages, staff replies (including who sent an anonymous reply), internal staff notes, attachment names and links, your display name at the time, and when each message was sent or edited. | Letting staff follow up on reports, appeals, and questions. | Deleted 1 year after the ticket closes, together with the staff thread and the transcript posted in Discord. Open tickets are kept while open. |
 | Modmail blocks: user ID, the moderator who blocked, the reason, and when it ends. | Stopping abuse of modmail. | Until it ends or is lifted. |
 | Saved modmail replies ("snippets") written by staff, with the author's ID. Not linked to any member. | Answering common questions quickly. | Until a moderator removes them. |
 | Word, website, and invite lists maintained by moderators, with the ID of the moderator who added each entry. Not linked to any member. | Filtering scams and spam. | Until a moderator removes them. |
-| Moderation actions taken through the bot, including warnings: moderator ID, the target (a user ID; or a channel or server ID for actions like a message purge or a raid response), the action, and the reason (which can include a timeout duration). If a warning is revoked, who revoked it and when. | Accountability, warning history for repeat offences, and appeal review. | 1 year. |
+| Moderation actions taken through the bot, including warnings: moderator ID, the target (a user ID; or a channel or server ID for actions like a message purge or a raid response), the action, and the reason (which can include a timeout or ban duration). If a warning is revoked, who revoked it, when, and why. If a reason is changed, the previous reason, who changed it, and when. Which staff-channel message logged the action. Moderator notes about a member (context for other moderators; the member isn't told, and a removed note's text is erased). | Accountability, warning history for repeat offences, and appeal review. | 1 year. |
+| Temporary bans: user ID, when the ban ends, the moderator, and the reason. | Lifting the ban automatically when it ends. | Until the ban ends or is lifted. |
 | Member join and leave events: user ID and time. | Detecting raid waves and understanding server growth. | 90 days. |
 
 The bot's operational logs can contain user and channel IDs. They are rotated and overwritten automatically, and are not archived.

@@ -11,7 +11,7 @@ type SolvableThread = Pick<ThreadChannel, 'name' | 'ownerId'>;
 
 /**
  * Whether `userId` may mark `thread` solved: the asker always can, and so can
- * staff (Manage Messages). Already-solved threads are rejected. `askerIds`
+ * helpers and up. Already-solved threads are rejected. `askerIds`
  * defaults to the thread owner; pass the starter message author too for
  * text-channel threads (see {@link needsStarterLookup}).
  */
@@ -29,6 +29,21 @@ export function canMarkSolved(
       reason: 'Only the person who opened this post (or a moderator) can mark it solved.',
     };
   return { ok: true };
+}
+
+/**
+ * Members may only solve threads in the configured help channels; elsewhere
+ * (general chat threads, staff threads) only staff can. Returns a refusal or
+ * null.
+ */
+export function helpChannelProblem(
+  parentId: string | null,
+  isStaff: boolean,
+  helpChannelIds: readonly string[]
+): string | null {
+  if (isStaff) return null;
+  if (parentId && helpChannelIds.includes(parentId)) return null;
+  return 'This only works in help posts.';
 }
 
 /**
@@ -101,5 +116,5 @@ export function describeSolveFailure(result: SolveResult): string | null {
       : !result.renamed
         ? 'rename'
         : 'close';
-  return `I couldn't ${failed} this post. I may be missing the **Manage Threads** permission here. Please ask a moderator to close it.`;
+  return `I couldn't ${failed} this post. I may be missing the **Manage Threads** permission here. Ask a moderator to close it.`;
 }

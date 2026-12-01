@@ -23,7 +23,7 @@ export class WarningsCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .setContexts(InteractionContextType.Guild)
         .addUserOption((option) =>
           option
@@ -38,7 +38,7 @@ export class WarningsCommand extends Command {
     const denied = missingPermission(
       interaction,
       PermissionFlagsBits.ModerateMembers,
-      'Moderate Members',
+      'Timeout Members',
       false
     );
     if (denied) return respond(interaction, denied);
@@ -47,7 +47,7 @@ export class WarningsCommand extends Command {
     if (!prisma)
       return respond(
         interaction,
-        'Moderation history needs a database, and none is configured. Warnings are still logged to the mod-action channel.'
+        'Moderation history needs a database, and none is configured. Warnings are still posted to the action log.'
       );
 
     const user = interaction.options.getUser('user', true);
@@ -60,7 +60,7 @@ export class WarningsCommand extends Command {
       });
     } catch (error) {
       this.container.logger.error('/warnings failed:', error);
-      return respond(interaction, 'Could not load the history. Try again in a moment.');
+      return respond(interaction, "Couldn't load the history. Try again in a moment.");
     }
   }
 }

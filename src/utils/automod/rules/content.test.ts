@@ -4,8 +4,7 @@ import {
   countEmoji,
   countMentions,
   isExcessiveCaps,
-  isExcessiveNewlines,
-  isSoftBlocked,
+  isZalgo,
   mentionsEveryone,
 } from './content';
 
@@ -34,22 +33,26 @@ test('emoji are counted per grapheme, plus custom emoji', () => {
   assert.equal(countEmoji('pin 13 # and *'), 0);
 });
 
-test('newlines: many blank lines or a long wall trips; code pastes do not', () => {
-  assert.ok(isExcessiveNewlines('a' + '\n'.repeat(12) + 'b', 40, 10));
-  assert.ok(isExcessiveNewlines(Array.from({ length: 45 }, (_, i) => `line ${i}`).join('\n'), 40, 10));
-  assert.ok(!isExcessiveNewlines('a\n\nb\nc', 40, 10));
-  const code = Array.from({ length: 45 }, (_, i) => `  digitalWrite(${i}, HIGH);`).join('\n');
-  assert.ok(!isExcessiveNewlines(code, 40, 10));
-  assert.ok(!isExcessiveNewlines('```\n' + '\n'.repeat(30) + '```', 40, 10));
+test('zalgo: stacked combining marks trip', () => {
+  const tower = 'h' + '̀́̂̃̄̅̆';
+  assert.ok(isZalgo(`look ${tower}i`));
+  const stacked = [...'hello'].map((c) => c + '̖̗̘').join('');
+  assert.ok(isZalgo(stacked));
 });
 
-test('soft block matches only a single-line "# " heading, like YAGPDB', () => {
-  assert.ok(isSoftBlocked('# HELP ME'));
-  assert.ok(!isSoftBlocked('# My LED does not blink\nHere is my code and wiring...'));
-  assert.ok(!isSoftBlocked('## smaller heading'));
-  assert.ok(!isSoftBlocked('#include <Wire.h>'));
-  assert.ok(!isSoftBlocked('-# subtext'));
-  assert.ok(!isSoftBlocked('normal message'));
+test('zalgo: accents, Vietnamese, other scripts, emoji and code never trip', () => {
+  for (const text of [
+    'Café, naïve, Ångström, façade, jalapeño',
+    'Tiếng Việt có nhiều dấu: người, những, được, nghiệp',
+    'Tiếng Việt có nhiều dấu: người, những, được, nghiệp'.normalize('NFD'),
+    'हिन्दी में क्ष्म्य लिखा है', // Devanagari conjuncts
+    'ภาษาไทย น้ำ ที่นี่', // Thai tone marks
+    'בְּרֵאשִׁ֖ית בָּרָ֣א', // Hebrew points and cantillation
+    '👨‍👩‍👧‍👦 🏳️‍🌈 1️⃣ 2️⃣ 3️⃣ #️⃣',
+    'for (int i = 0; i < 10; i++) { Serial.println(i); }',
+    's̶t̶r̶i̶k̶e̶ one mark per letter',
+  ])
+    assert.equal(isZalgo(text), false, text);
 });
 
 test('an unclosed code fence does not hide mentions (Discord still pings them)', () => {

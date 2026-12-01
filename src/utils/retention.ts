@@ -3,6 +3,8 @@ import { modmailConfig } from './config';
 import { getPrisma } from './db';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Grace before this sweep deletes modmail tickets the modmail sweep should have handled. */
+const MODMAIL_BACKSTOP_DAYS = 2;
 
 /**
  * Retention periods promised in PRIVACY.md. Changing one of these changes a
@@ -45,9 +47,21 @@ export async function pruneExpiredData(now = Date.now()): Promise<void> {
     container.logger.error('Retention: pruning expired data failed:', error);
   }
 
+  // Temporary-ban schedules are only needed until the ban ends or is lifted.
+  try {
+    const done = await prisma.tempBan.deleteMany({ where: { done: true } });
+    if (done.count > 0)
+      container.logger.info(`Retention: pruned ${done.count} finished temporary-ban schedule(s).`);
+  } catch (error) {
+    container.logger.error('Retention: pruning temporary-ban schedules failed:', error);
+  }
+
   // Modmail: closed tickets past retention (messages go with them via the
-  // ON DELETE CASCADE foreign key), and blocks that have expired.
-  const modmailCutoff = new Date(now - RETENTION.modmailDays * DAY_MS);
+  // ON DELETE CASCADE foreign key), and blocks that have expired. The modmail
+  // sweep (modmail/sweep.ts) deletes expired tickets hourly together with
+  // their Discord thread and log-channel transcript; this is only a backstop
+  // for rows it missed, so it waits a further MODMAIL_BACKSTOP_DAYS.
+  const modmailCutoff = new Date(now - (RETENTION.modmailDays + MODMAIL_BACKSTOP_DAYS) * DAY_MS);
   try {
     const [tickets, blocks] = await Promise.all([
       prisma.modmailTicket.deleteMany({

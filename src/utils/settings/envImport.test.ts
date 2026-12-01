@@ -17,7 +17,7 @@ test('maps env names to keys and parses per type', () => {
   });
   assert.deepEqual(planned(p), {
     'automod.flood.threshold': 8,
-    'automod.immuneRoleIds': ['123456789012345678', '223456789012345678'],
+    'roles.trustedRoleIds': ['123456789012345678', '223456789012345678'],
     'automod.rules.spam.actions': ['delete', 'alert'],
     'help.staleNudgeHours': 48,
     'logs.modChannelId': '123456789012345678',
@@ -96,4 +96,24 @@ test('values already stored are not rewritten; different stored values are repla
   assert.deepEqual(differ.changes, [
     { key: 'automod.flood.threshold', env: ['AUTOMOD_FLOOD_THRESHOLD'], value: 8, current: 6 },
   ]);
+});
+
+test('a bad entry in an id list drops only that entry, with a warning', () => {
+  const p = plan({ CROSSPOST_CHANNEL_IDS: '123456789012345678, general, 223456789012345678' });
+  assert.deepEqual(planned(p), { 'crosspost.channelIds': ['123456789012345678', '223456789012345678'] });
+  assert.equal(p.warnings.length, 1);
+  assert.match(p.warnings[0], /CROSSPOST_CHANNEL_IDS.*general/);
+  assert.deepEqual(p.skipped, []);
+});
+
+test('an id list with no valid entries is skipped', () => {
+  const p = plan({ CROSSPOST_CHANNEL_IDS: 'general, offtopic' });
+  assert.deepEqual(p.changes, []);
+  assert.match(p.skipped[0].reason, /no valid Discord ids/);
+});
+
+test('merged id lists keep the valid entries of each source', () => {
+  const p = plan({ HELP_CHANNEL_IDS: '123456789012345678,oops', HELP_FORUM_CHANNEL_IDS: '223456789012345678' });
+  assert.deepEqual(planned(p), { 'help.channelIds': ['123456789012345678', '223456789012345678'] });
+  assert.equal(p.warnings.length, 1);
 });

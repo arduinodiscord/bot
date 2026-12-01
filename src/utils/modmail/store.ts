@@ -52,6 +52,15 @@ export function findTicket(prisma: PrismaClient, id: string): Promise<TicketReco
   return prisma.modmailTicket.findUnique({ where: { id } });
 }
 
+/** Whether a write failed on a unique constraint (Prisma P2002). */
+export function isUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'P2002';
+}
+
+/**
+ * Insert a ticket. A second open ticket for the same user fails with a
+ * unique violation (partial index ModmailTicket_userId_open_key).
+ */
 export function createTicket(
   prisma: PrismaClient,
   data: { userId: string; threadId: string; openedBy: string }
@@ -91,6 +100,8 @@ export async function addMessage(
     attachments?: StoredAttachment[];
     discordMessageId?: string | null;
     threadMessageId?: string | null;
+    /** When it was written; defaults to now. A held DM keeps its send time. */
+    createdAt?: Date;
   }
 ): Promise<MessageRecord> {
   const row = await prisma.modmailMessage.create({
@@ -180,6 +191,35 @@ export async function markClosed(
   });
   if (result.count === 0) return null;
   return prisma.modmailTicket.findUnique({ where: { id: ticketId } });
+}
+
+/** Remember where the close transcript was posted (deleted at retention). */
+export async function setTranscriptMessage(
+  prisma: PrismaClient,
+  ticketId: string,
+  logChannelId: string,
+  logMessageId: string
+): Promise<void> {
+  await prisma.modmailTicket.update({ where: { id: ticketId }, data: { logChannelId, logMessageId } });
+}
+
+/** Closed tickets past retention, oldest first. */
+export function expiredTickets(
+  prisma: PrismaClient,
+  cutoff: Date,
+  take: number
+): Promise<Array<{ id: string; threadId: string; logChannelId: string | null; logMessageId: string | null }>> {
+  return prisma.modmailTicket.findMany({
+    where: { status: 'closed', closedAt: { lt: cutoff } },
+    select: { id: true, threadId: true, logChannelId: true, logMessageId: true },
+    orderBy: { closedAt: 'asc' },
+    take,
+  });
+}
+
+/** Delete a ticket; its messages go with it (ON DELETE CASCADE). */
+export async function deleteTicket(prisma: PrismaClient, id: string): Promise<void> {
+  await prisma.modmailTicket.deleteMany({ where: { id } });
 }
 
 /** Open tickets whose scheduled close has come due. */

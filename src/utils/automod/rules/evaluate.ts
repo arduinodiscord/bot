@@ -1,21 +1,17 @@
 import { automodRulesConfig, type AutomodRuleId } from '../../config';
 import { getBlockedDomains, getCompiledWords } from '../filters';
-import {
-  countEmoji,
-  countMentions,
-  isExcessiveCaps,
-  isExcessiveNewlines,
-  isSoftBlocked,
-  mentionsEveryone,
-} from './content';
+import { countEmoji, countMentions, isExcessiveCaps, isZalgo, mentionsEveryone, stripCode } from './content';
 import { recordForDuplicates } from './duplicates';
 import { findForeignInvite, type InviteContext } from './invites';
+import { isProtectedHost } from './domains';
 import {
   domainMatches,
   extractHosts,
   extractInvites,
-  findMaskedLinkMismatch,
+  findMaskedLinkMismatches,
+  isOfficialHost,
   lookalikeReason,
+  type MaskedLinkMismatch,
 } from './links';
 import { matchWords } from './normalize';
 import { isListedPhishing } from './phishingList';
@@ -43,12 +39,11 @@ export const SPAM_TRIGGER_LABEL: Record<SpamTrigger, string> = {
 
 export const RULE_LABEL: Record<AutomodRuleId, string> = {
   spam: 'Spam',
-  softblock: 'Heading-only message',
   words: 'Banned word',
   mentions: 'Mass mention',
+  zalgo: 'Zalgo text',
   caps: 'Excessive caps',
   emoji: 'Excessive emoji',
-  newlines: 'Wall of text',
 };
 
 export interface RuleHit {
@@ -58,6 +53,12 @@ export interface RuleHit {
   detail: string;
   /** Earlier copies to delete as well (duplicates). */
   extraMessageIds?: string[];
+  /**
+   * Only alert moderators: no delete, notice, DM, timeout or violation. For
+   * hits that are likely but not certain (a masked link between two ordinary
+   * sites, an invite Discord couldn't resolve right now).
+   */
+  alertOnly?: boolean;
 }
 
 /** Stored reason for a hit, e.g. "automod: spam (repeated message)". Never contains message text. */
@@ -67,7 +68,7 @@ export const hitReason = (hit: Pick<RuleHit, 'rule' | 'trigger'>): string =>
     : `automod: ${RULE_LABEL[hit.rule].toLowerCase()}`;
 
 export interface EvaluateOptions {
-  /** True for edits: only the content filters run (no duplicates, caps, emoji, newlines, mentions). */
+  /** True for edits: only the content filters run (no duplicates, mentions, caps, emoji). */
   edited?: boolean;
   /** Whether the author may ping @everyone/@here in this channel. */
   canMentionEveryone?: boolean;
@@ -80,25 +81,53 @@ export interface EvaluateOptions {
 const enabled = (rule: AutomodRuleId) => automodRulesConfig.rules[rule].enabled;
 const spamOn = (trigger: SpamTrigger) => enabled('spam') && automodRulesConfig.spamTriggers[trigger];
 
-/** Phishing / denylist checks for a set of hosts. */
+const isDenylisted = (host: string): string | null => {
+  if (isProtectedHost(host)) return null;
+  for (const domain of getBlockedDomains()) if (domainMatches(host, domain)) return domain;
+  return null;
+};
+
+/** Phishing / denylist checks for a set of hosts. Protected official domains never match a list. */
 export function checkHosts(hosts: string[]): RuleHit | null {
   if (spamOn('phishing'))
     for (const host of hosts) {
       const reason = lookalikeReason(host) ?? (isListedPhishing(host) ? 'on the phishing list' : null);
       if (reason) return { rule: 'spam', trigger: 'phishing', detail: `\`${host}\`: ${reason}` };
     }
-  if (spamOn('denylist')) {
-    const denied = getBlockedDomains();
-    for (const host of hosts)
-      for (const domain of denied)
-        if (domainMatches(host, domain)) return { rule: 'spam', trigger: 'denylist', detail: `\`${host}\` (listed: \`${domain}\`)` };
-  }
+  if (spamOn('denylist'))
+    for (const host of hosts) {
+      const domain = isDenylisted(host);
+      if (domain) return { rule: 'spam', trigger: 'denylist', detail: `\`${host}\` (listed: \`${domain}\`)` };
+    }
   return null;
+}
+
+/** An invite hit; one Discord couldn't resolve right now only alerts. */
+const inviteHit = (trigger: 'invites' | 'joinName', detail: string, unresolved: boolean): RuleHit =>
+  unresolved
+    ? { rule: 'spam', trigger, detail: `${detail}: Discord could not be asked who owns it (alert only)`, alertOnly: true }
+    : { rule: 'spam', trigger, detail };
+
+/**
+ * Whether a masked link is the dangerous kind: it opens a lookalike, listed
+ * or denylisted site (or an IDN dressed up as the shown domain), or its text shows a lookalike or an official
+ * Discord/Steam address (the "[discord.com/gift](...)" bait). Anything else is
+ * a mismatch between two ordinary sites, which is usually innocent.
+ */
+export function isBaitMaskedLink({ shown, target, idnLookalike }: MaskedLinkMismatch): boolean {
+  return Boolean(
+    idnLookalike ||
+      lookalikeReason(target) ||
+      isListedPhishing(target) ||
+      isDenylisted(target) ||
+      lookalikeReason(shown) ||
+      isOfficialHost(shown)
+  );
 }
 
 /**
  * Run every enabled rule against a message and return the most severe hit,
- * or null. Order: Spam triggers, banned words, Soft Block, then the
+ * or null. Order: Spam triggers, banned words, Zalgo, then the
  * low-severity shape rules. Only one hit is acted on per message.
  */
 export async function evaluateMessage(content: string, options: EvaluateOptions = {}): Promise<RuleHit | null> {
@@ -117,15 +146,24 @@ export async function evaluateMessage(content: string, options: EvaluateOptions 
   const hostHit = checkHosts(extractHosts(content));
   if (hostHit) return hostHit;
   if (spamOn('maskedLinks')) {
-    const masked = findMaskedLinkMismatch(content);
-    if (masked)
-      return { rule: 'spam', trigger: 'maskedLinks', detail: `Shows \`${masked.shown}\` but opens \`${masked.target}\`` };
+    const mismatches = findMaskedLinkMismatches(content);
+    if (mismatches.length > 0) {
+      // Report the worst pair: one bait link anywhere keeps the full treatment.
+      const masked = mismatches.find((m) => isBaitMaskedLink(m)) ?? mismatches[0];
+      const bait = isBaitMaskedLink(masked);
+      return {
+        rule: 'spam',
+        trigger: 'maskedLinks',
+        detail: `Shows \`${masked.shown}\` but opens \`${masked.target}\`${bait ? '' : ' (alert only: neither site is a known scam)'}`,
+        alertOnly: !bait,
+      };
+    }
   }
   if (spamOn('invites') && options.inviteContext) {
     const invites = extractInvites(content);
     if (invites.length > 0) {
       const foreign = await findForeignInvite(invites, options.inviteContext());
-      if (foreign) return { rule: 'spam', trigger: 'invites', detail: `Invite \`${foreign.code}\` (${foreign.kind})` };
+      if (foreign) return inviteHit('invites', `Invite \`${foreign.ref.code}\` (${foreign.ref.kind})`, foreign.unresolved);
     }
   }
   if (duplicate) {
@@ -140,21 +178,28 @@ export async function evaluateMessage(content: string, options: EvaluateOptions 
 
   // --- Banned words ---
   if (enabled('words')) {
-    const word = matchWords(content, getCompiledWords());
+    // Code is not judged: identifiers and numbers in a sketch aren't words.
+    const word = matchWords(stripCode(content), getCompiledWords());
     if (word) return { rule: 'words', detail: `Matched \`${word.source}\` (${word.mode})` };
   }
 
-  // --- Soft Block ---
-  if (enabled('softblock') && isSoftBlocked(content)) return { rule: 'softblock', detail: 'Message is a single "# " heading' };
+  // --- Zalgo (an edit can turn a message into it, so edits are checked too) ---
+  if (enabled('zalgo') && isZalgo(content)) return { rule: 'zalgo', detail: 'Stacked combining marks' };
 
   if (edited) return null;
 
   // --- Low-severity shape rules ---
   if (enabled('mentions')) {
-    if (!options.canMentionEveryone && mentionsEveryone(content))
-      return { rule: 'mentions', detail: 'Tried to ping @everyone/@here' };
     const mentions = countMentions(content);
     if (mentions >= automodRulesConfig.mentionThreshold) return { rule: 'mentions', detail: `${mentions} unique mentions` };
+    // Discord doesn't ping for someone without the permission, so a bare
+    // @everyone is harmless; with a link or invite it's the usual spam shape.
+    const everyone = automodRulesConfig.mentionEveryone;
+    if (everyone !== 'off' && !options.canMentionEveryone && mentionsEveryone(content)) {
+      const withLink = extractHosts(content).length > 0 || extractInvites(content).length > 0;
+      if (withLink || everyone === 'always')
+        return { rule: 'mentions', detail: `Tried to ping @everyone/@here${withLink ? ' with a link' : ''}` };
+    }
   }
   if (enabled('caps') && isExcessiveCaps(content, automodRulesConfig.capsMinLetters, automodRulesConfig.capsPct))
     return { rule: 'caps', detail: 'Mostly capital letters' };
@@ -162,12 +207,6 @@ export async function evaluateMessage(content: string, options: EvaluateOptions 
     const emoji = countEmoji(content);
     if (emoji >= automodRulesConfig.emojiThreshold) return { rule: 'emoji', detail: `${emoji} emoji` };
   }
-  if (
-    enabled('newlines') &&
-    isExcessiveNewlines(content, automodRulesConfig.lineThreshold, automodRulesConfig.blankLineThreshold)
-  )
-    return { rule: 'newlines', detail: 'Too many lines or blank lines' };
-
   return null;
 }
 
@@ -182,7 +221,7 @@ export async function evaluateMemberNames(names: Array<string | null | undefined
     const invites = extractInvites(name);
     if (invites.length === 0) continue;
     const foreign = await findForeignInvite(invites, inviteContext());
-    if (foreign) return { rule: 'spam', trigger: 'joinName', detail: `Name contains invite \`${foreign.code}\`` };
+    if (foreign) return inviteHit('joinName', `Name contains invite \`${foreign.ref.code}\``, foreign.unresolved);
   }
   return null;
 }

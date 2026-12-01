@@ -45,3 +45,14 @@ test('invite allow codes are case-sensitive', async () => {
   assert.ok(isInviteCodeAllowed('AbC'));
   assert.ok(!isInviteCodeAllowed('abc'));
 });
+
+test('protected domains and public suffixes are refused with a reason', async () => {
+  const result = await addFilters('domain', ['https://docs.arduino.cc/x', 'github.io', 'co.uk', 'evil.ru', 'bob.github.io'], 'mod');
+  assert.deepEqual(result.added, ['evil.ru', 'bob.github.io']);
+  assert.deepEqual(
+    result.refused.map((r) => r.value),
+    ['docs.arduino.cc', 'github.io', 'co.uk']
+  );
+  assert.ok(result.refused.every((r) => r.reason.length > 0));
+  assert.ok(!getBlockedDomains().has('docs.arduino.cc'));
+});

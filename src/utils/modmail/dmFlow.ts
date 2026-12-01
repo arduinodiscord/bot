@@ -13,14 +13,17 @@ import { BLOCKED_MESSAGE } from './blocks';
 import { confirmButtons, confirmPromptEmbed, systemEmbed } from './embeds';
 import { KeyedLock } from './keyedLock';
 import {
+  BUSY_MESSAGE,
   activeBlock,
   checkTicketLimit,
   getOpenTicket,
-  openTicket,
+  globalOpenAllowed,
+  openTicketAsMember,
   pendingOpens,
   relayUserMessage,
 } from './service';
-import type { IncomingUserMessage } from './types';
+import { toIncoming } from './incoming';
+import { plural } from '../plural';
 
 /**
  * The member's side of modmail, driven by their DMs. Everything per member
@@ -35,22 +38,6 @@ const refusalCooldown = new Cooldown(10 * 60_000);
 
 export const DELIVERED_REACTION = '✅';
 export const FAILED_REACTION = '❌';
-
-/** A DM reduced to what the relay needs. */
-export function toIncoming(message: Message): IncomingUserMessage {
-  return {
-    id: message.id,
-    content: message.content,
-    attachments: [...message.attachments.values()].map((a) => ({
-      name: a.name,
-      url: a.url,
-      size: a.size,
-      contentType: a.contentType ?? null,
-    })),
-    stickers: [...message.stickers.values()].map((s) => s.name),
-    createdAt: message.createdAt,
-  };
-}
 
 const authorOf = (user: User) => ({
   id: user.id,
@@ -88,7 +75,7 @@ async function handleLocked(message: Message): Promise<void> {
     }
     if (!result.threadMissing) {
       await message.react(FAILED_REACTION).catch(() => undefined);
-      await refuseOnce(message, "Sorry, I couldn't deliver that to the staff right now. Please try again in a few minutes.");
+      await refuseOnce(message, "I couldn't deliver that to the staff right now. Try again in a few minutes.");
       return;
     }
     // The ticket's thread was deleted; fall through and offer a new ticket.
@@ -106,6 +93,11 @@ async function handleLocked(message: Message): Promise<void> {
       message,
       `You've contacted the staff several times recently. You can open a new conversation ${time(limit.retryAt, TimestampStyles.RelativeTime)}.`
     );
+    return;
+  }
+
+  if (!globalOpenAllowed(message.client)) {
+    await refuseOnce(message, BUSY_MESSAGE);
     return;
   }
 
@@ -165,10 +157,13 @@ export function confirmOpen(
 
     let ticket;
     try {
-      ({ ticket } = await openTicket(client, { userId: user.id, openedBy: user.id }));
+      // Takes a slot of the global wave limit atomically (null: modmail is busy).
+      const opened = await openTicketAsMember(client, user.id);
+      if (!opened) return { ok: false, text: BUSY_MESSAGE };
+      ({ ticket } = opened);
     } catch (error) {
       container.logger.error(`Modmail: opening a ticket for ${user.id} failed:`, error);
-      return { ok: false, text: "Sorry, something went wrong and your message wasn't sent. Please try again later." };
+      return { ok: false, text: "Something went wrong and your message wasn't sent. Try again later." };
     }
 
     let failed = 0;
@@ -183,7 +178,7 @@ export function confirmOpen(
         .catch(() => undefined);
     }
     return failed > 0
-      ? { ok: true, text: `Your conversation is open, but ${failed} message(s) couldn't be delivered. Please send them again.` }
+      ? { ok: true, text: `Your conversation is open, but ${plural(failed, 'message')} couldn't be delivered. Send ${failed === 1 ? 'it' : 'them'} again.` }
       : { ok: true };
   });
 }

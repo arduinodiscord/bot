@@ -10,14 +10,18 @@ import {
 } from 'discord.js';
 import universalEmbed from '../utils/embed';
 import { isHomeGuild } from '../utils/homeGuild';
+import { automodConfig } from '../utils/config';
+import { Cooldown } from '../utils/cooldown';
+import { isHelper } from '../utils/roles';
+import { MAX_QUOTES_PER_MESSAGE, linkQuotes, quoteLimit } from '../utils/linkQuotes';
 
 // Matches https://discord.com/channels/<guild>/<channel>/<message> (and the
 // canary/ptb subdomains). IDs are 17-20 digits to be future-proof.
 const MESSAGE_LINK =
   /https?:\/\/(?:canary\.|ptb\.)?discord\.com\/channels\/(\d{17,20})\/(\d{17,20})\/(\d{17,20})/g;
 
-/** Most quote embeds posted for a single message, to prevent link-dump spam. */
-const MAX_EMBEDS_PER_MESSAGE = 3;
+/** One quote batch per user per 30s (helpers and staff exempt). */
+const cooldown = new Cooldown(30_000);
 
 /** What someone needs to be able to read a message in a channel. */
 const READ_PERMISSIONS = [
@@ -52,11 +56,19 @@ export class MessageLinkEmbedListener extends Listener {
       (await message.guild.members.fetch(message.author.id).catch(() => null));
     if (!member) return;
 
+    // One quote batch per user per cooldown, so link dumps can't flood a
+    // channel. Helpers and staff are exempt.
+    const exempt = isHelper(member);
+    if (!exempt && cooldown.remaining(member.id) > 0) return;
+    const limit = exempt
+      ? MAX_QUOTES_PER_MESSAGE
+      : quoteLimit(member.joinedTimestamp, Date.now(), automodConfig.newMemberWindowMs);
+
     const seen = new Set<string>();
     let posted = 0;
 
     for (const [, guildId, channelId, messageId] of matches) {
-      if (posted >= MAX_EMBEDS_PER_MESSAGE) break;
+      if (posted >= limit) break;
       if (guildId !== message.guildId || seen.has(messageId)) continue;
       seen.add(messageId);
 
@@ -76,7 +88,7 @@ export class MessageLinkEmbedListener extends Listener {
           name: `${linked.author.tag} said:`,
           iconURL: linked.author.displayAvatarURL(),
         })
-        .setDescription(linked.content || '*[no text content]*')
+        .setDescription(linked.content || '*(no text)*')
         .setFooter({
           text: `Quoted by ${message.author.tag}. Open the link for full context.`,
         })
@@ -85,8 +97,12 @@ export class MessageLinkEmbedListener extends Listener {
       const sent = await message.channel
         .send({ embeds: [embed], allowedMentions: { parse: [] } })
         .catch(() => null);
-      if (sent) posted++;
+      if (sent) {
+        posted++;
+        linkQuotes.add(message.id, message.channelId, sent.id);
+      }
     }
+    if (posted > 0 && !exempt) cooldown.record(member.id);
   }
 }
 

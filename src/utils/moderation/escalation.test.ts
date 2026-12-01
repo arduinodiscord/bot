@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { escalationDue, escalationWindowStart } from './escalation';
+import { escalationDue, escalationWindowStart, existingTimeoutCovers } from './escalation';
+
+test('escalation never shortens a longer existing timeout', () => {
+  const now = 1_000_000;
+  const hour = 3_600_000;
+  assert.equal(existingTimeoutCovers(null, now, hour), false);
+  assert.equal(existingTimeoutCovers(now + 30 * 60_000, now, hour), false);
+  assert.equal(existingTimeoutCovers(now + hour, now, hour), true);
+  assert.equal(existingTimeoutCovers(now + 24 * hour, now, hour), true);
+});
 
 test('escalation is off with a zero threshold', () => {
   assert.equal(escalationDue(100, 0), false);

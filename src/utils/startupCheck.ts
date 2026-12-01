@@ -90,6 +90,13 @@ export async function runStartupCheck(client: Client<true>): Promise<number> {
   }
   await guild.members.fetchMe().catch(() => null);
 
+  // Without it, bans/kicks/timeouts done with Discord's own UI never reach
+  // /warnings or the mod-action log (src/listeners/auditLogModeration.ts).
+  if (guild.members.me && !guild.members.me.permissions.has(P.ViewAuditLog))
+    problems.push(
+      "missing ViewAuditLog: bans, kicks and timeouts done with Discord's own tools won't be recorded"
+    );
+
   const checkChannel = async (
     label: string,
     id: string,
@@ -105,7 +112,11 @@ export async function runStartupCheck(client: Client<true>): Promise<number> {
       problems.push(`${label} #${channel.name}: missing ${gaps.join(', ')}`);
   };
 
-  await checkChannel('core.botCommandsChannelId', config.botCommandsChannelId, SEND_PERMISSIONS);
+  await checkChannel('core.botCommandsChannelId', config.botCommandsChannelId, [
+    ...SEND_PERMISSIONS,
+    // The sticky guide finds (and removes) its earlier copies after a restart.
+    ...(config.stickyEnabled ? [['ReadMessageHistory (sticky guide)', P.ReadMessageHistory] as [string, bigint]] : []),
+  ]);
 
   if (config.modLogChannelId) {
     // Alerts attach a copy of the offending image (the original gets deleted).

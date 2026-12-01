@@ -8,14 +8,20 @@ import {
   resolveTarget,
   respond,
 } from '../utils/moderation/actions';
+import { joinReply, recordNote } from '../utils/moderation/outcome';
 
 /** /untimeout: lift a member's timeout early. */
 export class UntimeoutCommand extends Command {
-  public constructor(context: Command.Context, options: Command.Options) {
+  /** `alias` lets a subclass register the same command under another name (/unmute). */
+  public constructor(
+    context: Command.Context,
+    options: Command.Options,
+    alias?: { name: string; description: string }
+  ) {
     super(context, {
       ...options,
-      name: 'untimeout',
-      description: "Remove a member's timeout.",
+      name: alias?.name ?? 'untimeout',
+      description: alias?.description ?? "Remove a member's timeout.",
     });
   }
 
@@ -24,10 +30,10 @@ export class UntimeoutCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .setContexts(InteractionContextType.Guild)
         .addUserOption((option) =>
-          option.setName('user').setDescription('Member to un-time-out').setRequired(true)
+          option.setName('user').setDescription('Member whose timeout to remove').setRequired(true)
         )
         .addStringOption((option) =>
           option.setName('reason').setDescription('Why').setMaxLength(REASON_MAX)
@@ -37,7 +43,7 @@ export class UntimeoutCommand extends Command {
 
   public override async chatInputRun(interaction: Command.ChatInputCommandInteraction) {
     if (!interaction.inCachedGuild()) return respond(interaction, 'This only works in the server.');
-    const denied = missingPermission(interaction, PermissionFlagsBits.ModerateMembers, 'Moderate Members');
+    const denied = missingPermission(interaction, PermissionFlagsBits.ModerateMembers, 'Timeout Members');
     if (denied) return respond(interaction, denied);
 
     const user = interaction.options.getUser('user', true);
@@ -48,21 +54,24 @@ export class UntimeoutCommand extends Command {
     if (!member.isCommunicationDisabled())
       return respond(interaction, `<@${user.id}> isn't timed out.`);
     if (!member.moderatable)
-      return respond(interaction, "I can't change their timeout (they may outrank me).");
+      return respond(interaction, "I can't change their timeout: they may be an administrator, or their highest role is above mine.");
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
       await member.timeout(null, auditReason(interaction.user, reason));
     } catch (error) {
       this.container.logger.warn(`/untimeout of ${user.id} failed:`, error);
-      return respond(interaction, `Removing the timeout from <@${user.id}> failed.`);
+      return respond(interaction, `Removing the timeout from <@${user.id}> failed. Check my Timeout Members permission and role position.`);
     }
-    await recordModAction(interaction.client, {
+    const recorded = await recordModAction(interaction.client, {
       action: 'untimeout',
       moderatorId: interaction.user.id,
       targetId: user.id,
       reason,
     });
-    return respond(interaction, `Removed the timeout from <@${user.id}>.`);
+    return respond(
+      interaction,
+      joinReply(`Removed the timeout from <@${user.id}>.`, recordNote(recorded))
+    );
   }
 }

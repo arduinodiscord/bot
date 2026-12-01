@@ -36,7 +36,7 @@ test('mod-action embed names the user, moderator, reason and record', () => {
   );
   assert.match(embed.fields![0].value, /<@222>/);
   assert.equal(embed.fields!.at(-1)!.value, 'spam');
-  assert.equal(embed.footer?.text, 'Record abcdef12');
+  assert.equal(embed.footer?.text, 'Case abcdef12');
   assert.deepEqual(embedLimitProblems(embed), []);
 });
 
@@ -68,6 +68,11 @@ test('history rows show the short id, label and revocation', () => {
   const revoked = formatHistoryRow(row(2, { revokedAt: new Date(), revokedBy: '999' }));
   assert.match(revoked, /^~~/);
   assert.match(revoked, /Revoked by <@999>/);
+  assert.doesNotMatch(revoked, /:\s*\*$/);
+  const withReason = formatHistoryRow(
+    row(4, { revokedAt: new Date(), revokedBy: '999', revokeReason: 'issued by mistake' })
+  );
+  assert.match(withReason, /Revoked by <@999> .*: issued by mistake\*$/);
   assert.match(formatHistoryRow(row(3, { action: 'confirmscam' })), /Confirmed scam \(automod\)/);
 });
 
@@ -75,7 +80,7 @@ test('history embed stays within limits and says how many are hidden', () => {
   const rows = Array.from({ length: 50 }, (_, i) => row(i, { reason: 'r'.repeat(300) }));
   const embed = buildHistoryEmbed({ id: '222', tag: 'someone' }, rows, 80, 12);
   assert.deepEqual(embedLimitProblems(embed), []);
-  assert.match(embed.description!, /older records not shown/);
+  assert.match(embed.description!, /older cases not shown/);
   assert.equal(embed.fields!.find((f) => f.name === 'Active warnings')!.value, '12');
 });
 
@@ -83,4 +88,19 @@ test('history embed for a clean user', () => {
   const embed = buildHistoryEmbed({ id: '222', tag: 'someone' }, [], 0, 0);
   assert.equal(embed.description, 'No moderation history.');
   assert.equal(shortId('abcdefgh-ijkl'), 'abcdefgh');
+});
+
+test('a note shows as a Note; a removed note shows no text', () => {
+  const note = row(1, { action: 'note', reason: 'Explained the cross-posting rule' });
+  assert.match(formatHistoryRow(note), /\*\*Note\*\*/);
+  assert.match(formatHistoryRow(note), /cross-posting/);
+  const removed = row(2, {
+    action: 'note',
+    reason: null,
+    revokedAt: new Date(),
+    revokedBy: '300000000000000000',
+  });
+  const text = formatHistoryRow(removed);
+  assert.match(text, /Removed by <@300000000000000000>/);
+  assert.doesNotMatch(text, /No reason given/);
 });

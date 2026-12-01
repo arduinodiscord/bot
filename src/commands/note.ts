@@ -19,7 +19,7 @@ export class NoteCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .setContexts(InteractionContextType.Guild)
         .addStringOption((option) =>
           option.setName('text').setDescription('The note').setMaxLength(REPLY_MAX).setRequired(true)

@@ -97,11 +97,11 @@ const tags: Record<string, Tag> = {
       new EmbedBuilder(universalEmbed)
         .setTitle('Solving AVRDUDE Communication Errors (Try These in Order)')
         .setDescription(
-          "The __avrdude: stk500__ ... error is very common and has many possible causes. Try these steps in order. If none of them work, ask for help in the **#general-help channel.**",
+          "The __avrdude: stk500__ ... error is very common and has many possible causes. Try these steps in order. If none of them work, ask for help in **#general-help**.",
         )
         .addFields(
           {
-            name: '1. Is your Serial monitor, or any 3D printer software open?',
+            name: '1. Is your Serial Monitor or any 3D printer software open?',
             value:
               'If it is, close it, so the IDE can upload without a conflict. Only have one IDE open at a time, since multiple open IDEs can cause problems. Close them all before uploading, and try restarting your PC.',
           },
@@ -117,7 +117,7 @@ const tags: Record<string, Tag> = {
               "Select the right board and model in your IDE, and check that it shows up correctly in your device manager.",
           },
           {
-            name: '4. Is anything connected to your Tx and Rx pins?',
+            name: '4. Is anything connected to your TX and RX pins?',
             value:
               'Remove everything connected to the TX and RX pins of your board, including shields, modules, and wires. If you are using a shield, make sure it is compatible with your board.\n' +
               'If your board used to work and now does __not__, remove the shield and try again. If it works without it, the shield is probably the cause. If you are using a clone board, make sure it is compatible and that you have the correct drivers installed.',
@@ -138,7 +138,7 @@ const tags: Record<string, Tag> = {
           {
             name: '7. Is the power LED lit on your board?',
             value:
-              'If it is, unplug and re-plug your board, then check for blinking LEDs. If only the Power LED or no LEDs light up, ask for further assistance (not for all boards).',
+              'If it is, unplug and re-plug your board, then check for blinking LEDs. If only the power LED or no LEDs light up, ask for further assistance (not for all boards).',
           },
           {
             name: '8. Do you have a Nano or other ATmega328P-based board?',
@@ -159,7 +159,7 @@ const tags: Record<string, Tag> = {
           {
             name: '11. Are you running Linux?',
             value:
-              'If you are running Linux, try checking which groups you belong to by using the `groups` command, then look at which group you need to be in with `ls -l /dev/ttyACM*`, `ls -l /dev/S*` or `ls -ls /dev/USB*` (replace the `*` with your port number), then use this command: `sudo usermod -a -G <group> <username>` and add your user to the necessary groups.',
+              'If you are running Linux, try checking which groups you belong to by using the `groups` command, then look at which group you need to be in with `ls -l /dev/ttyACM*`, `ls -l /dev/ttyS*` or `ls -l /dev/ttyUSB*` (replace the `*` with your port number), then use this command: `sudo usermod -a -G <group> <username>` and add your user to the necessary groups.',
           },
           {
             name: '12. Is this a problem with your IDE?',
@@ -270,12 +270,12 @@ const tags: Record<string, Tag> = {
             value: 'You need to select the correct board and model.',
           },
           {
-            name: '4. Is your Serial monitor showing gibberish?',
+            name: '4. Is your Serial Monitor showing gibberish?',
             value:
               'Set it to the correct baud rate (bottom right corner of the Serial Monitor). Most examples use 115200 baud.',
           },
           {
-            name: '5. Is anything connected to your Tx and Rx pins?',
+            name: '5. Is anything connected to your TX and RX pins?',
             value: 'If there is, try removing everything connected to them.',
           },
           {
@@ -289,7 +289,7 @@ const tags: Record<string, Tag> = {
               'Check for wiring errors or loose connections. Note: if you are using an FTDI board, the FTDI TX and RX pins must be cross-connected to the ESP TX and RX pins (TX goes to RX).',
           },
           {
-            name: "8. Can't see your ESP's COM Port?",
+            name: "8. Can't see your ESP's COM port?",
             value:
               'This often means the USB drivers are not installed. Check the name printed on the USB chip, search for that chip to find its drivers, and install them. If you have the CP2102 chip, here are the [official drivers](https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers).',
           },
@@ -316,7 +316,7 @@ const tags: Record<string, Tag> = {
               'To post a tag, type `/tag` followed by the tag name. For example:\n```/tag ask```',
           },
           {
-            name: 'Available Commands',
+            name: 'Available tags',
             value:
               '`ai`, `ask`, `avrdude`, `codeblock`, `debounce`, `espcomm`, `help`, `hid`, `lab`, `language`, `levelShifter`, `libmissing`, `needinfo`, `ninevolt`, `power`, `pullup`, `reinstall`, `wiki`',
           },
@@ -346,7 +346,7 @@ const tags: Record<string, Tag> = {
           {
             name: 'Boards that are __NOT__ HID compliant',
             value:
-              'Uno (R3 or older), Mega, Nano (328), and Pro Mini cannot be used as HID devices. Attempting to do so will result in a bricked board.',
+              'Uno (R3 or older), Mega, Nano (328) and Pro Mini cannot act as a USB keyboard or mouse: their microcontroller has no native USB, so the Keyboard and Mouse libraries won\'t compile for them. Use a Leonardo, Micro, Pro Micro, Uno R4 or another board with native USB.',
           },
           {
             name: 'Boards that __ARE__ HID compliant',
@@ -428,7 +428,7 @@ const tags: Record<string, Tag> = {
             name: 'The Solution: Logic Level Shifter (LLS)',
             value:
               "A logic level shifter is a small, cheap board that translates signals between your 5V Arduino and your 3.3V module.\n\n" +
-              ' https://www.amazon.com/SparkFun-12009-Logic-Converter-Bi-Directional/dp/B088FYQJYZ?',
+              'https://www.amazon.com/SparkFun-12009-Logic-Converter-Bi-Directional/dp/B088FYQJYZ',
           },
           {
             name: 'Common Modules Requiring 3.3V Logic (and often a Shifter with 5V Arduinos)',
@@ -473,7 +473,7 @@ const tags: Record<string, Tag> = {
           {
             name: '2. Is your `#include` statement spelled correctly?',
             value:
-              'Check the capitalization too. Also, there is a difference in the way you include libraries: if you are using a library that is not in the Library Manager, you need to use `#include <yourlib.h>` instead of `#include "yourlib.h"`.',
+              'Check the capitalization too. Use `#include <yourlib.h>` for an installed library (Library Manager or your libraries folder). Use `#include "yourlib.h"` only for a file in your sketch folder: quotes look there first, then in the libraries.',
           },
           {
             name: '3. Did you download it manually?',
@@ -552,7 +552,7 @@ const tags: Record<string, Tag> = {
           {
             name: '1. How much power can an Arduino provide?',
             value:
-              'Most PC USB ports are limited to 500mA. The Arduino has a fuse on the board to help protect your PC and the Arduino from shorts. This is limited to 400mA. If you try to draw more current than this, the fuse will get hot and stop the short.',
+              'Most PC USB ports are limited to 500mA. The UNO has a resettable fuse (polyfuse) on its USB power line to protect your PC and the board from shorts. It trips at around 500mA: it heats up and cuts the current until the short is removed, then recovers.',
           },
           {
             name: '2. How much power can each pin of the Arduino provide?',
@@ -572,7 +572,7 @@ const tags: Record<string, Tag> = {
           {
             name: '5. Max output from the IC',
             value:
-              "Although there is a max value the regulator can output (say 400mA), this does **not** mean you have full access to that value. The Arduino UNO will use about 50mA of that, and that 400mA is if you are supplying 6.8V. If you supply 9V, then you only have around 300mA; if you supply 12V, then you will only have around 150mA. Keep this in mind as you work on your project. Along with this, the MCU that you're using has a max output also. For example, the UNO 328 IC can output 20mA per pin. It has 19 pins, so that should be 380mA. However, this is not correct either, as the max it can source is 200mA. So, it is very important to read the datasheets of anything you're working with to **avoid causing issues with your devices**.",
+              "Although there is a max value the regulator can output (say 400mA), this does **not** mean you have full access to that value. The Arduino UNO will use about 50mA of that, and that 400mA is if you are supplying about 7V. If you supply 9V, then you only have around 200mA; if you supply 12V, then you will only have around 100mA. Keep this in mind as you work on your project. Along with this, the MCU that you're using has a max output also. For example, the UNO 328 IC can output 20mA per pin. It has 19 pins, so that should be 380mA. However, this is not correct either, as the max it can source is 200mA. So, it is very important to read the datasheets of anything you're working with to **avoid causing issues with your devices**.",
           },
         ),
     ],
@@ -592,17 +592,17 @@ const tags: Record<string, Tag> = {
         .setTitle('What does pull-up (or pull-down) mean, and how do I use it?')
         .addFields(
           {
-            name: 'Pins used as INPUT should not be left unconnected (floating).',
+            name: 'Pins used as INPUT should not be left unconnected (floating)',
             value:
               'This can lead to undesired behavior. If input pins are connected to digital sensors, the sensor itself usually keeps the pin either **HIGH** or **LOW**.',
           },
           {
-            name: 'Pins used with switches (pushbuttons or others) should use a resistor to "pull" the pin HIGH or LOW.',
+            name: 'Pins used with switches (pushbuttons or others) should use a resistor to "pull" the pin HIGH or LOW',
             value:
               'If the pin is connected to **Vcc** through a resistor, it is said to be "pulled up." If the pin goes to ground through a resistor, it is said to be "pulled down." When a resistor is used this way, the input is held at either Vcc or ground when the switch is not closed, so that it is never "floating." Pins that are pulled down are normally **LOW** and go **HIGH** when the switch (wired to Vcc) is closed. Pins that are pulled up are normally **HIGH** and go **LOW** when the switch (wired to ground) is closed. (The resistor, often 10KΩ, allows only a small current to flow from Vcc to ground when the switch is closed. If the pin was tied directly to a power rail, closing the switch would short out the power supply!)',
           },
           {
-            name: "Many chips include internal resistors, so an external resistor doesn't need to be added to your circuit.",
+            name: "Many chips include internal resistors, so an external resistor doesn't need to be added to your circuit",
             value:
               'On the ATmega328P chips used on many Arduino boards, you can pull up the pin by using `pinMode(pin, INPUT_PULLUP)`. If the pin is declared this way, it is normally **HIGH**, and all that is needed is a switch wired from the pin to ground. When the switch is closed, the pin will go **LOW**. The example below shows pin 2 set up this way.',
           },
@@ -669,7 +669,7 @@ const tags: Record<string, Tag> = {
         )
         .addFields(
           {
-            name: 'What you can find on the wiki:',
+            name: 'What you can find on the wiki',
             value:
               '• How to merge sketches\n' +
               '• Calculating resistor values for LEDs\n' +

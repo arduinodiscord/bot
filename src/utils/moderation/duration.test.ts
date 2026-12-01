@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MAX_TEMP_BAN_MS,
   MAX_TIMEOUT_MS,
   formatDuration,
+  parseBanDuration,
   parseDuration,
   parseTimeoutDuration,
 } from './duration';
@@ -35,6 +37,35 @@ test('parseTimeoutDuration enforces the 28-day maximum', () => {
   assert.ok('error' in parseTimeoutDuration('28d1s'));
   assert.ok('error' in parseTimeoutDuration('5w'));
   assert.ok('error' in parseTimeoutDuration('soon'));
+});
+
+test('parseTimeoutDuration reads a bare number as minutes when asked', () => {
+  const opts = { bareMinutes: true };
+  assert.deepEqual(parseTimeoutDuration('10', opts), { ms: 10 * M });
+  assert.deepEqual(parseTimeoutDuration(' 90 ', opts), { ms: 90 * M });
+  assert.deepEqual(parseTimeoutDuration('40320', opts), { ms: MAX_TIMEOUT_MS });
+  assert.ok('error' in parseTimeoutDuration('40321', opts));
+  // Settings values keep requiring a unit.
+  assert.ok('error' in parseTimeoutDuration('10'));
+});
+
+test('parseTimeoutDuration explains zero and too-long durations', () => {
+  for (const zero of ['0', '0m', '0h 0m']) {
+    const result = parseTimeoutDuration(zero, { bareMinutes: true });
+    assert.ok('error' in result && /longer than 0/.test(result.error), zero);
+  }
+  const long = parseTimeoutDuration('30d');
+  assert.ok('error' in long && /28 days/.test(long.error) && /4w 2d/.test(long.error));
+});
+
+test('parseBanDuration needs a unit and allows up to a year', () => {
+  assert.deepEqual(parseBanDuration('7d'), { ms: 7 * D });
+  assert.deepEqual(parseBanDuration('365d'), { ms: MAX_TEMP_BAN_MS });
+  const bare = parseBanDuration('7');
+  assert.ok('error' in bare && /7d/.test(bare.error));
+  assert.ok('error' in parseBanDuration('366d'));
+  assert.ok('error' in parseBanDuration('0d'));
+  assert.ok('error' in parseBanDuration('soon'));
 });
 
 test('formatDuration renders compact units', () => {

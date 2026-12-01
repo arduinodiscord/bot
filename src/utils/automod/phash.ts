@@ -10,8 +10,14 @@ import { imageAttachments, proxyPngUrl } from './signature';
 const DCT_INPUT_SIZE = 32;
 const DCT_COEFF_SIZE = 8;
 
-/** Max image attachments per message we will fetch + hash. */
-const MAX_ATTACHMENTS = 4;
+/**
+ * Max image attachments per message we will fetch + hash. Matches the 10
+ * imageAttachments() collects: a cap below that let a raider hide the scam
+ * image in 5th place, behind four innocent pictures, where it was never
+ * fingerprinted and so never matched the blocklist. The slot queue below
+ * still bounds how many fetches run at once.
+ */
+const MAX_ATTACHMENTS = 10;
 /** Per-fetch timeout. */
 const FETCH_TIMEOUT_MS = 4000;
 /** Bound on the Jimp decode of a single image (a crafted image can hang). */
@@ -277,17 +283,47 @@ export async function imageFingerprints(message: Message): Promise<MessageFinger
   };
 }
 
+/**
+ * Fetch one attachment as a PNG of at most `size` px through Discord's media
+ * proxy and run `process` on the bytes, under the same slot queue, fetch
+ * timeout, byte cap and decode timeout as fingerprinting. Used by the help
+ * image tips (blur check). Resolves null on any failure; never throws.
+ */
+export async function withProxyPng<T>(
+  attachment: Attachment,
+  size: number,
+  process: (bytes: Buffer) => Promise<T>
+): Promise<T | null> {
+  if (!(await acquireSlot())) return null;
+  try {
+    const response = await fetch(proxyPngUrl(attachment, size), {
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (!response.ok) return null;
+    if (Number(response.headers.get('content-length') ?? 0) > MAX_IMAGE_BYTES) return null;
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.byteLength > MAX_IMAGE_BYTES) return null;
+    return await withTimeout(process(bytes), DECODE_TIMEOUT_MS);
+  } catch {
+    return null;
+  } finally {
+    releaseSlot();
+  }
+}
+
 /** Largest evidence image we attach to a mod alert. */
 const MAX_EVIDENCE_BYTES = 4 * 1024 * 1024;
 const EVIDENCE_TIMEOUT_MS = 3000;
 
 /**
- * A moderate-size PNG copy of the message's first raster image, fetched before
- * the bot deletes the message so the alert still shows moderators what was
- * posted. Best-effort: resolves undefined on any failure, never throws.
+ * A moderate-size PNG copy of one of the message's images (the first, unless
+ * `index` picks another, e.g. the one that matched the blocklist), fetched
+ * before the bot deletes the message so the alert still shows moderators what
+ * was posted. Best-effort: resolves undefined on any failure, never throws.
  */
-export async function fetchEvidence(message: Message): Promise<Buffer | undefined> {
-  const first = imageAttachments(message)[0];
+export async function fetchEvidence(message: Message, index = 0): Promise<Buffer | undefined> {
+  const all = imageAttachments(message);
+  const first = all[index] ?? all[0];
   if (!first) return undefined;
   try {
     const url = proxyPngUrl(first, 512);

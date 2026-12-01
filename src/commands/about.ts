@@ -26,8 +26,8 @@ export class AboutCommand extends Command {
     return interaction.reply({
       embeds: [
         new EmbedBuilder(universalEmbed).setTitle('About Arduino Bot').addFields([
-          { name: 'Bot Version', value: version, inline: true },
-          { name: 'Node Version', value: process.version, inline: true },
+          { name: 'Bot version', value: version, inline: true },
+          { name: 'Node version', value: process.version, inline: true },
           {
             name: 'Contributing',
             value: '[GitHub](https://github.com/arduinodiscord/bot)',

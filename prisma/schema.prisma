@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -72,6 +73,24 @@ model ScamKeyword {
   updatedAt DateTime @updatedAt @db.Timestamptz(6)
 }
 
+/// Words managers blocked with /automod keywords block: never learned again,
+/// and never matched as a scam keyword.
+model ScamKeywordBlock {
+  keyword   String   @id @db.VarChar
+  addedBy   String   @db.VarChar
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// The learned keywords one "Confirm scam" contributed, keyed by the confirmed
+/// images' content ids, so "Not spam" on that image can take them back.
+model ScamKeywordSource {
+  id         Int      @id @default(autoincrement())
+  contentIds String[] @db.VarChar
+  keywords   String[] @db.VarChar
+  addedBy    String   @db.VarChar
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+}
+
 /// Audit trail of moderation actions: automod console buttons and the
 /// moderation slash commands (/warn, /timeout, /ban, ...). A revoked warning
 /// (/delwarn) is kept and marked with revokedAt/revokedBy rather than deleted.
@@ -84,8 +103,36 @@ model ModerationAction {
   reason      String?   @db.VarChar
   revokedAt   DateTime? @db.Timestamptz(6)
   revokedBy   String?   @db.VarChar
+  /// Why the warning was revoked (/delwarn reason), if one was given.
+  revokeReason String?  @db.VarChar
+  /// /reason edits: the reason before the latest edit, and who edited it when.
+  previousReason String?   @db.VarChar
+  reasonEditedBy String?   @db.VarChar
+  reasonEditedAt DateTime? @db.Timestamptz(6)
+  /// Where the mod-action log embed was posted, so /reason can update it.
+  logChannelId   String?   @db.VarChar
+  logMessageId   String?   @db.VarChar
 
   @@index([targetId, time])
+}
+
+/// A scheduled unban for a temporary /ban. The sweep unbans the user once
+/// unbanAt passes and marks the row done; /unban and a new /ban of the same
+/// user also mark it done. Done rows are pruned by the retention sweep.
+model TempBan {
+  id                 String   @id @default(uuid())
+  userId             String   @db.VarChar
+  guildId            String   @db.VarChar
+  unbanAt            DateTime @db.Timestamptz(6)
+  moderatorId        String   @db.VarChar
+  reason             String?  @db.VarChar
+  /// The ModerationAction row of the ban, when it was stored.
+  moderationActionId String?  @db.VarChar
+  done               Boolean  @default(false)
+  createdAt          DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([done, unbanAt])
+  @@index([userId, guildId])
 }
 
 /// Staff-curated automod text-rule lists (never the messages that matched them).
@@ -105,8 +152,9 @@ model AutomodFilter {
 
 // --- Modmail ---
 // Members DM the bot; each conversation is a ticket with a staff thread.
-// Full transcripts are stored. Closed tickets (with their messages) are
-// deleted after MODMAIL_RETENTION_DAYS (default 365) by the retention sweep.
+// Full transcripts are stored. Closed tickets (with their messages, their
+// staff thread and their log-channel transcript) are deleted after
+// modmail.retentionDays (default 365) by the modmail sweep.
 
 enum ModmailTicketStatus {
   open
@@ -120,8 +168,8 @@ enum ModmailDirection {
   system // bot bookkeeping: opened, scheduled close, block, closed, ...
 }
 
-/// One modmail conversation. At most one open ticket per user is enforced by
-/// the bot (per-user lock), not the database.
+/// One modmail conversation. At most one open ticket per user: the bot
+/// serialises opening per user, and a partial unique index backs it up.
 model ModmailTicket {
   id                   String              @id @default(uuid())
   userId               String              @db.VarChar
@@ -139,8 +187,13 @@ model ModmailTicket {
   scheduledCloseBy     String?             @db.VarChar
   scheduledCloseReason String?             @db.VarChar
   scheduledCloseSilent Boolean             @default(false)
+  /// The transcript posted to the log channel on close, deleted with the
+  /// ticket (and its thread) at the retention cutoff.
+  logChannelId         String?             @db.VarChar
+  logMessageId         String?             @db.VarChar
   messages             ModmailMessage[]
 
+  @@unique([userId], map: "ModmailTicket_userId_open_key", where: { status: "open" })
   @@index([userId, status])
   @@index([status, scheduledCloseAt])
   @@index([status, closedAt])
@@ -206,6 +259,7 @@ enum SettingChangeSource {
   cli
   dashboard
   import
+  discord
 }
 
 /// Append-only history of setting changes. null old/new value = the default.

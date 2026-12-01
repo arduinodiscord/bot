@@ -1,23 +1,43 @@
-import { PermissionFlagsBits, type Interaction } from 'discord.js';
-import { modmailConfig } from '../config';
+import { isModeratorInteraction } from '../interactionRoles';
+import type { Interaction } from 'discord.js';
 
-/** Everything the staff decision needs, as plain data (unit-testable). */
-export interface StaffCheckInput {
-  /** Whether the member has Moderate Members (Administrator implies it). */
-  hasModerateMembers: boolean;
-  /** The member's role ids. */
-  roleIds: readonly string[];
-  /** Roles configured as modmail staff (modmail.staffRoleIds). */
-  staffRoleIds: readonly string[];
+/** A role as the visibility check sees it. */
+export interface RoleVisibility {
+  id: string;
+  name: string;
+  /** Can view the channel (overwrites applied). */
+  canView: boolean;
+  /** Has Administrator (sees everything anyway). */
+  isAdmin?: boolean;
+  /**
+   * Has Ban Members. Only counts while no moderator roles are configured
+   * (then Ban Members stands in for the moderator level, see roles.ts).
+   */
+  hasBanMembers?: boolean;
+  /** The bot's own managed role, which is expected to see everything. */
+  isOwnBotRole?: boolean;
 }
 
 /**
- * Whether someone may act on modmail tickets: Moderate Members always
- * qualifies, as does holding any configured staff role.
+ * Names of roles that can see a modmail channel but aren't moderator level
+ * (src/utils/roles.ts): not a moderator or manager role, not Administrator,
+ * and (only while no moderator roles are set) without Ban Members. Helpers
+ * are flagged: modmail is moderator work. `everyoneId` is the guild id, the
+ * id of @everyone. Empty when the channel is staff-only.
  */
-export function isModmailStaff(input: StaffCheckInput): boolean {
-  if (input.hasModerateMembers) return true;
-  return input.roleIds.some((id) => input.staffRoleIds.includes(id));
+export function nonStaffViewers(
+  roles: readonly RoleVisibility[],
+  moderatorRoleIds: readonly string[],
+  everyoneId: string
+): string[] {
+  const isStaff = (r: RoleVisibility) =>
+    r.isOwnBotRole ||
+    r.isAdmin ||
+    moderatorRoleIds.includes(r.id) ||
+    (moderatorRoleIds.length === 0 && r.hasBanMembers);
+  return roles
+    .filter((r) => r.canView && !isStaff(r))
+    .map((r) => (r.id === everyoneId ? '@everyone' : r.name));
 }
 
 /** Shown when a non-staff member uses a modmail command or button. */
@@ -26,10 +46,6 @@ export const NOT_STAFF_MESSAGE = 'Only staff can use modmail.';
 /** Run the staff decision against a live interaction in the server. */
 export function interactionIsStaff(interaction: Interaction): boolean {
   if (!interaction.inCachedGuild()) return false;
-  return isModmailStaff({
-    hasModerateMembers:
-      interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers) ?? false,
-    roleIds: [...interaction.member.roles.cache.keys()],
-    staffRoleIds: modmailConfig.staffRoleIds,
-  });
+  // Modmail is moderator work (role based, src/utils/roles.ts).
+  return isModeratorInteraction(interaction);
 }

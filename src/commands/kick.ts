@@ -9,6 +9,7 @@ import {
   resolveTarget,
   respond,
 } from '../utils/moderation/actions';
+import { joinReply, recordNote } from '../utils/moderation/outcome';
 import { clip } from '../utils/moderation/embeds';
 
 /** /kick: remove a member from the server (they can rejoin). */
@@ -26,7 +27,7 @@ export class KickCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setDefaultMemberPermissions(PermissionFlagsBits.KickMembers)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .setContexts(InteractionContextType.Guild)
         .addUserOption((option) =>
           option.setName('user').setDescription('Member to kick').setRequired(true)
@@ -51,7 +52,7 @@ export class KickCommand extends Command {
     const target = await resolveTarget(interaction, user, { botActs: true, requireMember: true });
     if ('error' in target) return respond(interaction, target.error);
     const member = target.member!;
-    if (!member.kickable) return respond(interaction, "I can't kick them (they may outrank me).");
+    if (!member.kickable) return respond(interaction, "I can't kick them: their highest role is above mine. Move my role higher.");
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     // DM first: once kicked we usually share no server and can't reach them.
@@ -65,10 +66,10 @@ export class KickCommand extends Command {
       this.container.logger.warn(`/kick of ${user.id} failed:`, error);
       return respond(
         interaction,
-        `Kicking <@${user.id}> failed.${delivered ? ' They may already have received the kick DM.' : ''}`
+        `Kicking <@${user.id}> failed. Check my Kick Members permission and role position.${delivered ? ' They may already have received the kick DM.' : ''}`
       );
     }
-    await recordModAction(interaction.client, {
+    const recorded = await recordModAction(interaction.client, {
       action: 'kick',
       moderatorId: interaction.user.id,
       targetId: user.id,
@@ -76,7 +77,10 @@ export class KickCommand extends Command {
     });
     return respond(
       interaction,
-      `Kicked <@${user.id}>. ${delivered ? 'They were notified by DM.' : "I couldn't DM them."}`
+      joinReply(
+        `Kicked <@${user.id}>. ${delivered ? 'They were notified by DM.' : "I couldn't DM them."}`,
+        recordNote(recorded)
+      )
     );
   }
 }

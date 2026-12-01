@@ -57,16 +57,27 @@ export function plainTokens(text: string): string[] {
   return foldConfusables(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 }
 
-/** Leet-decoded words of each chunk, before single-letter runs are joined. */
-function leetWords(text: string): string[] {
-  const words: string[] = [];
+/**
+ * Leet-decoded words of each chunk, before single-letter runs are joined.
+ * Only chunks with at least one letter are decoded ("sh1t" yes, "5;" no), so
+ * numbers in code or maths never turn into words. A chunk with no letter
+ * ("=", "5;") is a `null` break: letters on either side are not joined into a
+ * run, so "a = 1; s = 2" never reads as "as". Pure punctuation that trims to
+ * nothing ("-", ".") is skipped, so "s - h - i - t" still joins.
+ */
+function leetWords(text: string): (string | null)[] {
+  const words: (string | null)[] = [];
   for (const chunk of foldConfusables(text).split(/\s+/)) {
     const trimmed = chunk.replace(EDGE_PUNCT, '');
     if (!trimmed) continue;
+    if (!/\p{L}/u.test(trimmed)) {
+      words.push(null);
+      continue;
+    }
     let mapped = '';
     for (const ch of trimmed) mapped += LEET[ch] ?? ch;
     const word = mapped.replace(/[^\p{L}]+/gu, '');
-    if (word) words.push(word);
+    words.push(word || null);
   }
   return words;
 }
@@ -75,8 +86,8 @@ function leetWords(text: string): string[] {
 export function spacedRuns(text: string): string[] {
   const runs: string[] = [];
   let run: string[] = [];
-  for (const w of [...leetWords(text), '']) {
-    if (w.length === 1) run.push(w);
+  for (const w of [...leetWords(text), null]) {
+    if (w !== null && w.length === 1) run.push(w);
     else {
       if (run.length >= 3) runs.push(run.join(''));
       run = [];
@@ -86,10 +97,10 @@ export function spacedRuns(text: string): string[] {
 }
 
 /**
- * Leet-decoded tokens. Each whitespace-separated chunk has its edge
- * punctuation trimmed, leet characters mapped, and remaining separators
- * removed, so "sh1t", "$h!t" and "s.h.i.t" all become "shit". Runs of three or
- * more single letters are joined ("s h i t" -> "shit").
+ * Leet-decoded tokens. Each whitespace-separated chunk that has a letter gets
+ * its edge punctuation trimmed, leet characters mapped, and remaining
+ * separators removed, so "sh1t", "$h!t" and "s.h.i.t" all become "shit". Runs
+ * of three or more single letters are joined ("s h i t" -> "shit").
  */
 export function leetTokens(text: string): string[] {
   const words = leetWords(text);
@@ -102,10 +113,10 @@ export function leetTokens(text: string): string[] {
     run = [];
   };
   for (const w of words) {
-    if (w.length === 1) run.push(w);
+    if (w !== null && w.length === 1) run.push(w);
     else {
       flush();
-      out.push(w);
+      if (w !== null) out.push(w);
     }
   }
   flush();

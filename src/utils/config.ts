@@ -29,6 +29,15 @@ export const config = {
   get botCommandsChannelId() {
     return getSetting('core.botCommandsChannelId');
   },
+  get stickyEnabled() {
+    return getSetting('sticky.enabled');
+  },
+  get stickyMinMessages() {
+    return getSetting('sticky.minMessages');
+  },
+  get stickyMinIntervalMs() {
+    return getSetting('sticky.minIntervalSeconds') * 1000;
+  },
   /** Automod console. Empty disables the automod console entirely. */
   get modLogChannelId() {
     return getSetting('logs.modChannelId');
@@ -82,13 +91,25 @@ export const config = {
   get suggestIgnoreChannelIds() {
     return getSetting('suggest.ignoreChannelIds');
   },
-  /** Roles whose holders are never shown tag/code/ask suggestions. */
-  get suggestImmuneRoleIds() {
-    return getSetting('suggest.immuneRoleIds');
+  /** Trusted roles (lowest staff-adjacent level). See src/utils/roles.ts. */
+  get trustedRoleIds() {
+    return getSetting('roles.trustedRoleIds');
   },
-  /** Roles allowed to use "Request more info" besides staff. Empty = staff only. */
-  get requestInfoRoleIds() {
-    return getSetting('help.requestInfoRoleIds');
+  /** Knowledgeable roles. See src/utils/roles.ts. */
+  get knowledgeableRoleIds() {
+    return getSetting('roles.knowledgeableRoleIds');
+  },
+  /** Helper roles. See src/utils/roles.ts. */
+  get helperRoleIds() {
+    return getSetting('roles.helperRoleIds');
+  },
+  /** Moderator roles: fully exempt from automod, modmail staff. */
+  get moderatorRoleIds() {
+    return getSetting('roles.moderatorRoleIds');
+  },
+  /** Community manager roles: may change settings with /settings. */
+  get managerRoleIds() {
+    return getSetting('roles.managerRoleIds');
   },
   /**
    * Help channels: forum channels (each post is a thread) or text channels
@@ -136,6 +157,33 @@ export const helpAssistConfig = {
   get staleArchiveMs() {
     return getSetting('help.staleArchiveHours') * HOUR_MS;
   },
+  /** Explain recognised errors the asker posts in their help post. */
+  get decoderAutoEnabled() {
+    return getSetting('help.decoder.autoEnabled');
+  },
+  /** The "Explain error" message context menu. */
+  get decoderContextMenuEnabled() {
+    return getSetting('help.decoder.contextMenuEnabled');
+  },
+  /** Similar solved posts in the first bot message of a new help post. */
+  get similarPostsEnabled() {
+    return getSetting('help.similar.enabled');
+  },
+  /** How far back (ms) solved posts are indexed for similar-post matching. */
+  get similarLookbackMs() {
+    return getSetting('help.similar.lookbackDays') * DAY_MS;
+  },
+  get similarMinScore() {
+    return getSetting('help.similar.minScore');
+  },
+  /** Tips for tiny error screenshots and blurry photos in help posts. */
+  get imageTipsEnabled() {
+    return getSetting('help.imageTips.enabled');
+  },
+  /** Laplacian variance below which an image counts as blurry (0 = off). */
+  get imageBlurThreshold() {
+    return getSetting('help.imageTips.blurThreshold');
+  },
 };
 
 /** Tunables for the image-spam, flood and cross-channel detectors. */
@@ -163,9 +211,6 @@ export const automodConfig = {
   },
   get alertCooldownMs() {
     return getSetting('automod.alertCooldownMs');
-  },
-  get immuneRoleIds() {
-    return getSetting('automod.immuneRoleIds');
   },
   get newMemberWindowMs() {
     return getSetting('automod.newMemberWindowMs');
@@ -280,6 +325,10 @@ export const warnEscalationConfig = {
   get windowDays() {
     return getSetting('moderation.warnTimeoutWindowDays');
   },
+  /** Appeal instructions added to the ban DM; empty = none. */
+  get banAppealText() {
+    return getSetting('moderation.banAppealText');
+  },
 };
 
 // --- Join-raid ---
@@ -318,7 +367,7 @@ export const joinRaidConfig = {
 // --- Automod rules (YAGPDB replacement) ---
 
 /** Rule ids of the text automod. `spam` is the composite YAGPDB "Spam" rule. */
-export type AutomodRuleId = 'spam' | 'softblock' | 'words' | 'mentions' | 'caps' | 'emoji' | 'newlines';
+export type AutomodRuleId = 'spam' | 'words' | 'mentions' | 'zalgo' | 'caps' | 'emoji';
 
 export interface AutomodRuleConfig {
   readonly enabled: boolean;
@@ -335,13 +384,12 @@ const ruleView = (id: AutomodRuleId): AutomodRuleConfig => ({
 });
 
 /**
- * Text automod rules, replacing YAGPDB's automod. Defaults reproduce the
- * server's YAGPDB setup: the composite "Spam" rule deletes, records a "spam"
- * violation, DMs and times the user out for 3h and alerts moderators; three
- * spam violations within 48h kick. "Soft Block" silently deletes heading-only
- * messages. The extras YAGPDB didn't have (mentions, caps, emoji, newlines)
- * only delete with a short self-deleting notice. Banned words are supported
- * but the list is empty by default.
+ * Text automod rules, replacing YAGPDB's automod. The composite "Spam" rule
+ * deletes, records a "spam" violation, DMs and times the user out for 3h and
+ * alerts moderators; three spam violations within 48h kick. Only Spam records
+ * violations. Mass mentions and Zalgo delete with a short self-deleting
+ * notice; caps and emoji do the same but are off by default. Banned words are
+ * supported but the list is empty by default.
  */
 export const automodRulesConfig = {
   /** Master switch for the text rules (they also need the mod log channel). */
@@ -355,12 +403,11 @@ export const automodRulesConfig = {
 
   rules: {
     spam: ruleView('spam'),
-    softblock: ruleView('softblock'),
     words: ruleView('words'),
     mentions: ruleView('mentions'),
+    zalgo: ruleView('zalgo'),
     caps: ruleView('caps'),
     emoji: ruleView('emoji'),
-    newlines: ruleView('newlines'),
   } satisfies Record<AutomodRuleId, AutomodRuleConfig>,
 
   /** Which triggers of the composite Spam rule are active. */
@@ -431,6 +478,10 @@ export const automodRulesConfig = {
   get mentionThreshold() {
     return getSetting('automod.rules.mentions.threshold');
   },
+  /** When an @everyone/@here from someone who can't ping counts: off, only with a link or invite, or always. */
+  get mentionEveryone() {
+    return getSetting('automod.rules.mentions.everyone');
+  },
   get capsMinLetters() {
     return getSetting('automod.rules.caps.minLetters');
   },
@@ -439,12 +490,6 @@ export const automodRulesConfig = {
   },
   get emojiThreshold() {
     return getSetting('automod.rules.emoji.threshold');
-  },
-  get lineThreshold() {
-    return getSetting('automod.rules.newlines.lineThreshold');
-  },
-  get blankLineThreshold() {
-    return getSetting('automod.rules.newlines.blankLineThreshold');
   },
   /** How long the in-channel notice stays before deleting itself. */
   get noticeMs() {
@@ -477,10 +522,6 @@ export const modmailConfig = {
   /** Role pinged when a new ticket opens. Optional. */
   get pingRoleId() {
     return getSetting('modmail.pingRoleId');
-  },
-  /** Roles allowed to use modmail besides members with Moderate Members. */
-  get staffRoleIds() {
-    return getSetting('modmail.staffRoleIds');
   },
   /** Closed tickets (and their transcripts) are deleted after this many days. */
   get retentionDays() {
