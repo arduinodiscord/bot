@@ -9,6 +9,7 @@ import { warmOcr } from '../utils/automod/ocr';
 import { markAutomodReady } from '../utils/automod/state';
 import { seedInviteCache } from '../utils/inviteCache';
 import { startStaleHelpSweep } from '../utils/staleHelpSweep';
+import { refreshSimilarIndex } from '../utils/helpAssist/similarIndex';
 import { runStartupCheck, watchSettingsForStartupCheck } from '../utils/startupCheck';
 import { onSettingChange } from '../utils/settings/store';
 import { startRetentionSweep } from '../utils/retention';
@@ -50,6 +51,9 @@ export class ReadyListener extends Listener {
     await this.fillInviteCache(client);
     // Begin nudging/auto-archiving stale help posts (no-op unless configured).
     startStaleHelpSweep(client);
+    // Build the similar-solved-posts index in the background; threadCreate
+    // refreshes it lazily (at most every 30 min) after that.
+    void refreshSimilarIndex(client);
     // Lift expired temporary bans (no-op without a database).
     startTempBanSweep(client);
     this.watchSettings(client);

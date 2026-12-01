@@ -10,6 +10,8 @@ import {
 import { config } from '../utils/config';
 import tags, { type Tag, type TagSuggestion } from '../utils/tags';
 import universalEmbed from '../utils/embed';
+import { ChannelType } from 'discord.js';
+import { decoderCovers, isAskerInHelpThread } from '../utils/helpAssist/assist';
 
 interface Suggestion {
   tag: string;
@@ -116,6 +118,25 @@ export class TagSuggestListener extends Listener {
         : null;
       if (parentId && config.suggestIgnoreChannelIds.includes(parentId)) return;
     }
+
+    // The error decoder answers recognised errors in the asker's help post
+    // (with the tag button attached), so don't answer the same message twice.
+    const channel = message.channel;
+    if (
+      channel.isThread() &&
+      decoderCovers(
+        message.content,
+        isAskerInHelpThread({
+          parentId: channel.parentId,
+          ownerId: channel.ownerId,
+          authorId: message.author.id,
+          authorIsBot: false,
+          authorTrusted: false,
+          privateThread: channel.type === ChannelType.PrivateThread,
+        })
+      )
+    )
+      return;
 
     const suggestion = detect(message.content);
     if (!suggestion) return;
