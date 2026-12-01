@@ -248,6 +248,7 @@ export async function runCommand(ctx: CliContext, argv: string[]): Promise<numbe
         io.out('Skipped:');
         for (const s of notable) io.out(`  ${s.env}${s.key ? ` (${s.key})` : ''}: ${s.reason}`);
       }
+      for (const w of plan.warnings) io.err(`warning: ${w}`);
       if (plan.changes.length === 0) {
         io.out('Nothing to import: every setting in the file is blank, the default, or already set.');
         return 0;
