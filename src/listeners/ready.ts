@@ -13,6 +13,7 @@ import { runStartupCheck, watchSettingsForStartupCheck } from '../utils/startupC
 import { onSettingChange } from '../utils/settings/store';
 import { startRetentionSweep } from '../utils/retention';
 import { startTempBanSweep } from '../utils/moderation/tempBanSweep';
+import { initSticky } from '../utils/stickyRunner';
 import { config, BUILD_DATE, BUILD_SHA, automodConfig } from '../utils/config';
 
 export class ReadyListener extends Listener {
@@ -52,6 +53,7 @@ export class ReadyListener extends Listener {
     startStaleHelpSweep(client);
     // Lift expired temporary bans (no-op without a database).
     startTempBanSweep(client);
+    void initSticky(client).catch((error) => this.container.logger.warn('Sticky: startup failed:', error));
     this.watchSettings(client);
   }
 

@@ -260,6 +260,23 @@ export const SETTINGS = {
     env: 'LOG_IGNORE_CHANNEL_IDS',
   }),
 
+  // --- Sticky message ------------------------------------------------------------
+  'sticky.enabled': bool({
+    default: true,
+    description: 'Keep a short guide to the common bot commands at the bottom of the bot-commands channel.',
+  }),
+  'sticky.minMessages': int({
+    default: 10,
+    max: 500,
+    description: 'Messages from others after the guide before it is moved back to the bottom.',
+  }),
+  'sticky.minIntervalSeconds': int({
+    default: 300,
+    min: 30,
+    max: 86_400,
+    description: 'Minimum seconds between two moves of the guide.',
+  }),
+
   // --- Server management ----------------------------------------------------
   'crosspost.channelIds': snowflakes({
     description: 'Announcement channels whose messages are auto-published.',

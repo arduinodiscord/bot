@@ -271,6 +271,7 @@ Ambient helpers, each self-disabling until configured:
 - **Join/leave logging** with invite-source attribution (+ optional analytics when a DB is present).
 - **Role-select buttons** to toggle event / server-update opt-in roles.
 - **Message-link flattening** — quote a linked message inline for context.
+- **Sticky command guide** in the bot-commands channel: a short list of the common commands, moved back to the bottom after `sticky.minMessages` messages (default 10), at most every `sticky.minIntervalSeconds` (default 5 minutes). Turn off with `sticky.enabled`.
 
 ---
 

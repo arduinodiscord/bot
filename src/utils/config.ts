@@ -29,6 +29,15 @@ export const config = {
   get botCommandsChannelId() {
     return getSetting('core.botCommandsChannelId');
   },
+  get stickyEnabled() {
+    return getSetting('sticky.enabled');
+  },
+  get stickyMinMessages() {
+    return getSetting('sticky.minMessages');
+  },
+  get stickyMinIntervalMs() {
+    return getSetting('sticky.minIntervalSeconds') * 1000;
+  },
   /** Automod console. Empty disables the automod console entirely. */
   get modLogChannelId() {
     return getSetting('logs.modChannelId');
