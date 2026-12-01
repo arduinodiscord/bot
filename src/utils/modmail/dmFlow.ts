@@ -13,15 +13,16 @@ import { BLOCKED_MESSAGE } from './blocks';
 import { confirmButtons, confirmPromptEmbed, systemEmbed } from './embeds';
 import { KeyedLock } from './keyedLock';
 import {
+  BUSY_MESSAGE,
   activeBlock,
   checkTicketLimit,
   getOpenTicket,
+  globalOpenAllowed,
   openTicket,
   pendingOpens,
   relayUserMessage,
 } from './service';
 import { toIncoming } from './incoming';
-
 
 /**
  * The member's side of modmail, driven by their DMs. Everything per member
@@ -94,6 +95,11 @@ async function handleLocked(message: Message): Promise<void> {
     return;
   }
 
+  if (!globalOpenAllowed(message.client)) {
+    await refuseOnce(message, BUSY_MESSAGE);
+    return;
+  }
+
   const expiresAt = Date.now() + modmailConfig.confirmTimeoutMs;
   const pending = pendingOpens.start(user.id, incoming, expiresAt);
   const prompt = await message
@@ -146,6 +152,7 @@ export function confirmOpen(
           ok: false,
           text: `You've contacted the staff several times recently. You can open a new conversation ${time(limit.retryAt, TimestampStyles.RelativeTime)}.`,
         };
+      if (!globalOpenAllowed(client)) return { ok: false, text: BUSY_MESSAGE };
     }
 
     let ticket;

@@ -69,6 +69,20 @@ const userLocks = new KeyedLock();
 const MAX_FORWARD_BYTES = 8 * 1024 * 1024;
 const MAX_FORWARD_FILES = 10;
 
+/**
+ * Ticket waves (a raid DMing the bot): at most this many member-opened
+ * tickets across everyone per window; past it, members are told modmail is
+ * busy. /contact is not limited. In memory, so a restart resets it.
+ */
+export const GLOBAL_OPEN_LIMIT = 10;
+export const GLOBAL_OPEN_WINDOW_MS = 10 * 60_000;
+const globalOpens = new SlidingWindow(GLOBAL_OPEN_LIMIT, GLOBAL_OPEN_WINDOW_MS);
+let waveWarnedAt = -Infinity;
+
+/** The staff role is pinged at most this often; later tickets open without a ping. */
+export const ROLE_PING_INTERVAL_MS = 5 * 60_000;
+let lastRolePingAt = -Infinity;
+
 const log = () => container.logger;
 
 /** Whether modmail.channelId is set (the database is checked separately). */
@@ -207,6 +221,42 @@ export async function checkTicketLimit(
   return ticketRateLimit(times, now, { max: ticketLimit, windowMs: ticketLimitWindowMs });
 }
 
+/** Shown to a member while the global open limit is hit. */
+export const BUSY_MESSAGE = 'Modmail is busy right now. Please try again in a few minutes.';
+
+/**
+ * Whether members may open new tickets right now (the global wave limit).
+ * The first refusal in a window is logged and posted to the log channel.
+ */
+export function globalOpenAllowed(client: Client, now = Date.now()): boolean {
+  if (globalOpens.allows('all', now)) return true;
+  if (now - waveWarnedAt >= GLOBAL_OPEN_WINDOW_MS) {
+    waveWarnedAt = now;
+    const text = `Modmail: more than ${GLOBAL_OPEN_LIMIT} tickets opened in ${GLOBAL_OPEN_WINDOW_MS / 60_000} minutes. New tickets are refused until it slows down (members are told to try again later).`;
+    log().warn(text);
+    void postModmailLog(client, text);
+  }
+  return false;
+}
+
+/**
+ * Post a line to the modmail log channel (modmail.logChannelId). Returns
+ * the message id, or null when unset or unreachable. Never throws.
+ */
+export async function postModmailLog(client: Client, text: string): Promise<string | null> {
+  const id = modmailConfig.logChannelId;
+  if (!id) return null;
+  try {
+    const channel = await client.channels.fetch(id);
+    if (!channel?.isSendable()) return null;
+    const sent = await channel.send({ embeds: [systemEmbed(text)], allowedMentions: { parse: [] } });
+    return sent.id;
+  } catch (error) {
+    log().warn(`Modmail: posting to the log channel ${id} failed:`, error);
+    return null;
+  }
+}
+
 // --- Opening ---
 
 export function getOpenTicket(userId: string): Promise<TicketRecord | null> {
@@ -260,11 +310,21 @@ async function createTicketThread(
 ): Promise<ThreadChannel> {
   const parent = await client.channels.fetch(modmailConfig.channelId).catch(() => null);
   const name = `${clip(username, 80)}-${info.userId.slice(-4)}`;
-  // Ping only for tickets the member opened; staff opening one already know.
-  const ping =
-    modmailConfig.pingRoleId && !info.openedByStaffId ? `<@&${modmailConfig.pingRoleId}>` : undefined;
+  // Ping only for tickets the member opened (staff opening one already
+  // know), and at most once per ROLE_PING_INTERVAL_MS so a wave of tickets
+  // doesn't ping the staff role over and over.
+  let content: string | undefined;
+  if (modmailConfig.pingRoleId && !info.openedByStaffId) {
+    const now = Date.now();
+    if (now - lastRolePingAt >= ROLE_PING_INTERVAL_MS) {
+      lastRolePingAt = now;
+      content = `<@&${modmailConfig.pingRoleId}>`;
+    } else {
+      content = `No role ping: the role was pinged for a ticket less than ${ROLE_PING_INTERVAL_MS / 60_000} minutes ago.`;
+    }
+  }
   const firstMessage = {
-    ...(ping ? { content: ping } : {}),
+    ...(content ? { content } : {}),
     embeds: [userInfoCardEmbed(info)],
     components: [ticketButtons()],
     allowedMentions: { roles: modmailConfig.pingRoleId ? [modmailConfig.pingRoleId] : [] },
@@ -337,7 +397,22 @@ export function openTicket(
     const origin = input.openedBy === input.userId ? 'user' : 'staff';
     const info = await gatherUserInfo(client, guild, input.userId, origin === 'staff' ? input.openedBy : null);
     const user = await client.users.fetch(input.userId);
-    const thread = await createTicketThread(client, info, user.username);
+    let thread: ThreadChannel;
+    try {
+      thread = await createTicketThread(client, info, user.username);
+    } catch (error) {
+      if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.MaximumActiveThreads) {
+        const text =
+          "Modmail: can't open a ticket: the server has reached Discord's limit of active threads (error 160006). Archive or close some threads.";
+        log().error(text);
+        void postModmailLog(client, text);
+        throw new ModmailError(
+          "Can't open a ticket: the server has reached Discord's limit of active threads. Archive some threads and try again."
+        );
+      }
+      throw error;
+    }
+    if (origin === 'user') globalOpens.record('all');
 
     let ticket: TicketRecord;
     try {
@@ -348,6 +423,14 @@ export function openTicket(
       });
     } catch (error) {
       await thread.delete('Modmail: saving the ticket failed').catch(() => undefined);
+      // The one-open-ticket-per-user index caught a duplicate (another
+      // process opened one first): use that ticket instead.
+      if (store.isUniqueViolation(error)) {
+        const winner = await store.findOpenTicketByUser(prisma, input.userId);
+        const winnerThread = winner ? await fetchTicketThread(client, winner) : null;
+        if (winner && winnerThread && winnerThread !== 'missing')
+          return { ticket: winner, thread: winnerThread, created: false };
+      }
       throw error;
     }
     await store
