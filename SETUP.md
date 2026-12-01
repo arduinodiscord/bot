@@ -202,6 +202,7 @@ Type `/` in your server — the bot's commands should appear:
 | `/settings` | Manager | View and change bot settings (see 6b) |
 | `/say` | Manager | Send a custom embed as the bot. `description` and field values take a literal `\n` for a line break. `fields` format: `Name::Value \| Name::Value` (e.g. `Rules::Be nice \| Help::Ask in #help`) |
 | **Request more info** (message context menu: right-click a message → **Apps**) | Trusted and up (cooldown, except for helpers and up) | Replies to that message with the `needinfo` checklist for its author |
+| **Explain error** (message context menu: right-click a message → **Apps**) | everyone | Explains recognised Arduino/ESP errors in the message. Private for members; helpers and up post it as a reply |
 
 **Automod console active?**
 Confirm `MOD_LOG_CHANNEL_ID` is set (the bot logs a startup warning if it isn't). Post a test image in two different channels quickly — you should see an alert appear in the mod-log channel within seconds.
@@ -478,6 +479,21 @@ The English Tesseract model ships with the image (`@tesseract.js-data/eng`) and 
 | `HELP_STALE_SWEEP_ENABLED` | `true` | Nudge + auto-archive abandoned help posts |
 | `HELP_STALE_NUDGE_HOURS` | `72` | Hours idle before a "still need help?" nudge (3 days) |
 | `HELP_STALE_ARCHIVE_HOURS` | `168` | Hours after the nudge with no human reply before auto-archiving (7 days) |
+
+Help assistants (settings only, no env var; change with `/settings` or `npm run settings`):
+
+| Setting | Default | Description |
+|---|---|---|
+| `help.decoder.autoEnabled` | `true` | Explain a recognised error the asker posts in a help post, once per error type per post (at most two replies) |
+| `help.decoder.contextMenuEnabled` | `true` | Allow the **Explain error** context menu |
+| `help.similar.enabled` | `true` | List up to 3 similar solved posts in the first bot message of a new help post |
+| `help.similar.lookbackDays` | `90` | How far back solved posts are indexed (max 365) |
+| `help.similar.minScore` | `0.35` | Minimum TF-IDF cosine similarity (0.1-1). At least 2 shared uncommon keywords are always required |
+| `help.imageTips.enabled` | `true` | Tips for tiny error screenshots and unreadable photos, once per post |
+| `help.imageTips.blurThreshold` | `6` | Laplacian variance (measured at 512 px) below which a photo counts as blurry. Lower flags fewer; `0` turns the blur tip off |
+
+The error-screenshot tip uses the automod OCR worker, so it is off when `automod.ocr.enabled` is off.
+The similar-posts index needs `Read Message History` in the help channels (it lists archived threads).
 
 ### Server management
 

@@ -350,6 +350,44 @@ export const SETTINGS = {
     env: 'HELP_STALE_ARCHIVE_HOURS',
   }),
 
+  // --- Help assist: error decoder, similar posts, image tips -------------------
+  'help.decoder.autoEnabled': bool({
+    default: true,
+    description:
+      'In help posts, explain a recognised error (avrdude, Guru Meditation, ...) the asker posts. Once per error per post.',
+  }),
+  'help.decoder.contextMenuEnabled': bool({
+    default: true,
+    description: 'Allow the "Explain error" message context menu (Apps > Explain error).',
+  }),
+  'help.similar.enabled': bool({
+    default: true,
+    description: 'List up to 3 similar solved posts in the first bot message of a new help post.',
+  }),
+  'help.similar.lookbackDays': int({
+    default: 90,
+    max: 365,
+    description: 'How far back (days) solved help posts are considered for similar-post suggestions.',
+  }),
+  'help.similar.minScore': num({
+    default: 0.35,
+    min: 0.1,
+    max: 1,
+    description: 'Minimum similarity (0-1, TF-IDF cosine) for a solved post to be suggested. Higher shows fewer.',
+  }),
+  'help.imageTips.enabled': bool({
+    default: true,
+    description:
+      "Once per help post, tip the asker when their image is a tiny error screenshot or too blurry to read.",
+  }),
+  'help.imageTips.blurThreshold': num({
+    default: 6,
+    min: 0,
+    max: 1000,
+    description:
+      'Images whose sharpness (Laplacian variance at 512 px) is below this count as blurry. Lower flags fewer; 0 turns the blur tip off.',
+  }),
+
   // --- Automod: shared ----------------------------------------------------------
   'automod.timeoutMs': int({
     default: HOUR_MS,

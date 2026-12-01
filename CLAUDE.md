@@ -83,6 +83,7 @@ Role based, in `src/utils/roles.ts` (`levelOf`, `isHelper`/`isModerator`/...; in
 - Keyword → tag auto-suggest (`src/listeners/tagSuggest.ts`, triggers co-located as `suggest` in `tags.ts`), unformatted-code nudge, opt-in "just ask" nudge; staff and `SUGGEST_IMMUNE_ROLE_IDS` holders exempt, per-user cooldown, `SUGGEST_IGNORE_CHANNEL_IDS`.
 - "Request more info" message context-menu (`src/commands/requestInfo.ts`).
 - Solve workflow (`/solved`, Mark Solved button, shared `src/utils/solveThread.ts`), auto-needinfo on thin posts, stale-post nudge/auto-archive (`staleHelpSweep.ts`, 72h/168h), `/openposts`. Help channels may be forum or text channels.
+- Help assistants (`src/utils/helpAssist/`, settings `help.decoder.*`, `help.similar.*`, `help.imageTips.*`): error decoder table (`errorDecoder.ts`, pure, add entries only when sure), "Explain error" context menu (`src/commands/explainError.ts`), similar solved posts (`similarPosts.ts` TF-IDF, `similarIndex.ts` in-memory index of archived solved threads, refreshed at most every 30 min), image tips (`imageCheck.ts` blur metric + error-screenshot OCR). Only for the asker in help threads, never Trusted and up, once per thread (in-memory `ThreadMemo` in `assist.ts`). The opening post's results fold into the Mark Solved message (`threadCreate.ts`); later asker messages go through `src/listeners/helpAssist.ts`. `tagSuggest` stays quiet when the decoder covers a message.
 
 ## Testing a full setup
 

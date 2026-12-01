@@ -134,6 +134,7 @@ const NOT_TIMERS = new Set([
   'raid.minAccountAgeDays',
   'moderation.warnTimeoutWindowDays',
   'modmail.retentionDays',
+  'help.similar.lookbackDays',
 ]);
 const DISCORD_MAX_TIMEOUT_MS = 28 * 86_400_000;
 

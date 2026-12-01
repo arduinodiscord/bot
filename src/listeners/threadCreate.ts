@@ -5,11 +5,38 @@ import {
   ButtonStyle,
   EmbedBuilder,
   ThreadAutoArchiveDuration,
+  ChannelType,
   type AnyThreadChannel,
+  type Message,
 } from 'discord.js';
 import { config, helpAssistConfig } from '../utils/config';
 import universalEmbed from '../utils/embed';
 import { isHomeGuild } from '../utils/homeGuild';
+import { messageText } from '../utils/automod/signature';
+import { autoDecodable, type DecodedError } from '../utils/helpAssist/errorDecoder';
+import { buildImageTips } from '../utils/helpAssist/imageCheck';
+import { formatSimilar } from '../utils/helpAssist/similarPosts';
+import { similarIndex } from '../utils/helpAssist/similarIndex';
+import {
+  decoderEmbed,
+  inspectImages,
+  memberIsTrusted,
+  memo,
+  pendingDecoded,
+  recordDecoded,
+  tagButtons,
+} from '../utils/helpAssist/assist';
+
+/** The opening post's image check may hold the first message back this long at most. */
+const IMAGE_CHECK_BUDGET_MS = 10_000;
+
+export const SIMILAR_LEAD = 'These solved posts look similar. One of them may already have your fix:';
+
+interface Extras {
+  similar: string | null;
+  tips: string | null;
+  decoded: DecodedError[];
+}
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -32,17 +59,15 @@ const AUTO_NEEDINFO_TEXT = [
 const SOLVED_ONLY_TEXT =
   'When your question is answered, the person who opened this post (or a moderator) can click **Mark solved** to close it. To thank whoever helped, use `/solved helper:@user` instead.';
 
-const solvedRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
-  new ButtonBuilder()
-    .setCustomId('solved')
-    .setLabel('Mark solved')
-    .setStyle(ButtonStyle.Success)
-);
+const solvedButton = () =>
+  new ButtonBuilder().setCustomId('solved').setLabel('Mark solved').setStyle(ButtonStyle.Success);
 
 /**
  * On a new help thread — a forum post, or a thread opened inside a text help
  * channel — sends a single message with the Mark Solved button and, when the
- * opening post is thin, an inline needinfo checklist in the same embed.
+ * opening post is thin, an inline needinfo checklist in the same embed. The
+ * help assistants fold into the same message: similar solved posts, image
+ * tips, and an explanation of any recognised error (see assist()).
  * Disabled unless a help channel is configured (help.channelIds).
  */
 export class ThreadCreateListener extends Listener {
@@ -58,16 +83,29 @@ export class ThreadCreateListener extends Listener {
 
     await this.extendAutoArchive(thread);
 
-    const thin =
-      helpAssistConfig.autoNeedinfo && (await this.isThinPost(thread));
+    const starter = await this.fetchStarter(thread);
+    const thin = helpAssistConfig.autoNeedinfo && starter !== null && this.isThinPost(thread, starter);
+    const extras = starter ? await this.assist(thread, starter) : { similar: null, tips: null, decoded: [] };
 
     const embed = new EmbedBuilder(universalEmbed).setDescription(
       thin ? AUTO_NEEDINFO_TEXT : SOLVED_ONLY_TEXT
     );
+    if (extras.similar) embed.addFields({ name: 'Similar solved posts', value: extras.similar });
+    if (extras.tips) embed.addFields({ name: 'Image tips', value: extras.tips.slice(0, 1024) });
 
-    const payload = { embeds: [embed], components: [solvedRow] };
+    const payload = {
+      embeds: [embed, ...extras.decoded.map((d) => decoderEmbed(d, true))],
+      components: [
+        new ActionRowBuilder<ButtonBuilder>().addComponents(solvedButton(), ...tagButtons(extras.decoded)),
+      ],
+    };
+    const record = () => {
+      recordDecoded(thread.id, extras.decoded);
+      if (extras.tips) memo.bump(thread.id, 'imageTips');
+    };
     try {
       await thread.send(payload);
+      record();
     } catch (error) {
       // 40058: a forum post's thread can't take messages until the starter
       // message exists; it usually does a moment later.
@@ -78,6 +116,7 @@ export class ThreadCreateListener extends Listener {
       await delay(1500);
       await thread
         .send(payload)
+        .then(record)
         .catch((retryError) =>
           this.container.logger.warn(
             `[threadCreate] Could not post Mark Solved in ${thread.id} after retrying:`,
@@ -131,15 +170,7 @@ export class ThreadCreateListener extends Listener {
    * - The threshold (help.needinfoMinChars, default 120) applies to
    *   title + body combined, not body alone.
    */
-  private async isThinPost(thread: AnyThreadChannel): Promise<boolean> {
-    // Forum starter messages can lag a moment behind ThreadCreate.
-    let starter = await thread.fetchStarterMessage().catch(() => null);
-    if (!starter) {
-      await delay(1500);
-      starter = await thread.fetchStarterMessage().catch(() => null);
-    }
-    if (!starter) return false; // can't judge — leave it alone
-
+  private isThinPost(thread: AnyThreadChannel, starter: Message): boolean {
     const body = starter.content.trim();
 
     if (starter.attachments.size > 0) return false;
@@ -150,5 +181,57 @@ export class ThreadCreateListener extends Listener {
     const titleLen = thread.name.trim().length;
     const combined = titleLen + body.length;
     return combined < helpAssistConfig.needinfoMinChars;
+  }
+
+  /** The opening message. Forum starter messages can lag a moment behind ThreadCreate. */
+  private async fetchStarter(thread: AnyThreadChannel): Promise<Message | null> {
+    let starter = await thread.fetchStarterMessage().catch(() => null);
+    if (!starter) {
+      await delay(1500);
+      starter = await thread.fetchStarterMessage().catch(() => null);
+    }
+    return starter;
+  }
+
+  /**
+   * What the help assistants add to the first message, for an asker below the
+   * Trusted level: similar solved posts (from the in-memory index; no extra
+   * API calls), an explanation of any error in the opening post, and image
+   * tips for a tiny error screenshot or an unreadable photo.
+   */
+  private async assist(thread: AnyThreadChannel, starter: Message): Promise<Extras> {
+    const none: Extras = { similar: null, tips: null, decoded: [] };
+    if (starter.author.bot || thread.type === ChannelType.PrivateThread) return none;
+    const member = starter.member ?? (await thread.guild.members.fetch(starter.author.id).catch(() => null));
+    if (!member || memberIsTrusted(member)) return none;
+    memo.bump(thread.id, 'askerMessages');
+
+    const text = messageText(starter);
+    let similar: string | null = null;
+    if (helpAssistConfig.similarPostsEnabled) {
+      const matches =
+        similarIndex(thread.client)?.find(thread.name, text, {
+          minScore: helpAssistConfig.similarMinScore,
+          excludeId: thread.id,
+        }) ?? [];
+      if (matches.length > 0) similar = `${SIMILAR_LEAD}\n${formatSimilar(matches)}`.slice(0, 1024);
+    }
+
+    let found = helpAssistConfig.decoderAutoEnabled ? autoDecodable(text) : [];
+    let tips: string | null = null;
+    if (helpAssistConfig.imageTipsEnabled && starter.attachments.size > 0) {
+      const inspection = await Promise.race([
+        inspectImages([...starter.attachments.values()]),
+        delay(IMAGE_CHECK_BUDGET_MS).then(() => null),
+      ]);
+      if (inspection) {
+        tips = buildImageTips(inspection);
+        if (inspection.ocrText && helpAssistConfig.decoderAutoEnabled) {
+          const seen = new Set(found.map((d) => d.id));
+          found = [...found, ...autoDecodable(inspection.ocrText).filter((d) => !seen.has(d.id))];
+        }
+      }
+    }
+    return { similar, tips, decoded: pendingDecoded(thread.id, found) };
   }
 }

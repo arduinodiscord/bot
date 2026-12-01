@@ -97,6 +97,7 @@ Members DM the bot and confirm with **Send to staff**. Each ticket is a thread i
 
 - `/tag name:needinfo user:@name` posts a help tag. Most tags go to the bot-commands channel and point the member there.
 - **Request more info:** right-click a message > Apps > Request more info. Posts the needinfo checklist as a reply. Trusted members and up.
+- **Explain error:** right-click a message > Apps > Explain error. Explains a recognised Arduino or ESP error (avrdude, Guru Meditation, missing library, ...). Helpers and up post it as a reply; everyone else sees it privately. In help posts the bot also explains the asker's errors on its own, once per error, and can be switched off with `/settings` (`help.decoder.autoEnabled`).
 - `/solved` (optionally `helper:@name` to thank them) marks a help post solved and closes it. The post's author can also click **Mark solved**.
 - `/openposts` lists open help posts, longest-waiting first.
 - Help posts with no activity for 3 days get a nudge, and are closed a week later if nobody replies.
