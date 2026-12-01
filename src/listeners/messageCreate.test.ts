@@ -621,6 +621,23 @@ test('G3: members who posted the image with text are listed but never bulk-banne
   assert.deepEqual(banned, ['g2', 'g4']);
 });
 
+test('G3b: a member warning about a raid image keeps their message when mods clean up the raid', async () => {
+  // Two raiders, then a member posts the image with a warning (medium: the
+  // bot leaves their post alone; at 4+ accounts the bot itself would act).
+  for (let i = 0; i < 2; i++) await post(addNewMember(`gr${i}`), { images: [raidA, raidB], channelId: `c${i}` });
+  const warner = addMember('warner');
+  const warning = await post(warner, {
+    images: [raidA, raidB],
+    content: 'Heads up everyone, this is a scam, do not click anything in it',
+    channelId: 'c9',
+  });
+  assert.equal(imageAlerts().length, 1);
+  assert.ok(!deletedIds().includes(warning.id), 'the bot itself must not delete the warning');
+  await clickConfirmed('confirmscam', incidentIdOf(imageAlerts()[0]));
+  assert.ok(!deletedIds().includes(warning.id), "the warning member's message must not be deleted");
+  assert.ok(!world.bans.some((b) => b.userId === 'warner'));
+});
+
 test('G4: "Not spam" on a grouped alert lifts every automatic timeout', async () => {
   for (let i = 0; i < 4; i++) await post(addNewMember(`ns${i}`), { images: [raidA, raidB], channelId: `c${i}` });
   const i = await click('dismiss', incidentIdOf(imageAlerts()[0]));

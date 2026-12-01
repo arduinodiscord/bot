@@ -42,7 +42,12 @@ import {
   MAX_DELETE_PER_INCIDENT,
   countAlreadyDeleted,
 } from '../utils/automod/console';
-import { mergeIntoRaidAlert, reserveRaidAlert, type EditableAlert } from '../utils/automod/raidAlerts';
+import {
+  mergeIntoRaidAlert,
+  recordRaidAutoAction,
+  reserveRaidAlert,
+  type EditableAlert,
+} from '../utils/automod/raidAlerts';
 
 /** Severity order, so a more severe detection can break through the alert cooldown. */
 const TIER_RANK: Record<Tier, number> = { none: 0, low: 1, medium: 2, high: 3, critical: 4 };
@@ -283,6 +288,26 @@ export class MessageCreateListener extends Listener {
       learning: learning && (tier === 'none' || (tier === 'low' && !automodConfig.logLowConfidence)),
     });
 
+    // One alert per raid: if moderators already have an open alert for this
+    // image, fold this incident into it instead of posting another. Done
+    // before the (slow) auto-actions so raiders posting at the same moment
+    // land in one alert. The author is added to the accounts its buttons act
+    // on only if the post had the raid shape or the bot is confident.
+    const rank = TIER_RANK[tier];
+    const mergedInto = mergeIntoRaidAlert(incident, {
+      authorIsRaider: raidShaped || tier === 'high' || tier === 'critical',
+      now,
+    });
+    let group: ReturnType<typeof reserveRaidAlert> | null = null;
+    if (mergedInto) {
+      // Moderators are told in the open alert: same cooldown as a new alert.
+      markAlerted(message.author.id, now, rank);
+    } else if (shouldAlert(message.author.id, now, rank)) {
+      markAlerted(message.author.id, now, rank);
+      // Reserved before sending, so raiders arriving meanwhile join this alert.
+      group = reserveRaidAlert({ incident, now });
+    }
+
     // Tiered enforcement, capped at the approved ceiling: only an exact
     // confirmed-scam match (the sole path to `critical`) auto-bans; `high`
     // times out and deletes; medium/low alert only and wait for a human.
@@ -326,24 +351,11 @@ export class MessageCreateListener extends Listener {
       previewUrl: imageAttachments(message)[shownImage]?.proxyURL,
     };
 
-    // One alert per raid: if moderators already have an open alert for this
-    // image, update it instead of posting another. The author is added to the
-    // accounts its buttons act on only if the post had the raid shape or the
-    // bot was confident enough to act on it.
-    const merged = await mergeIntoRaidAlert(incident, {
-      autoAction,
-      authorIsRaider: raidShaped || tier === 'high' || tier === 'critical',
-      evidence: evidenceRef,
-      now,
-    });
-    const rank = TIER_RANK[tier];
-    if (merged) {
-      // Moderators were told (in the open alert): same cooldown as a new alert.
-      markAlerted(message.author.id, now, rank);
+    if (mergedInto) {
+      await recordRaidAutoAction(mergedInto, incident, autoAction, evidenceRef);
       return;
     }
-
-    if (!shouldAlert(message.author.id, now, rank)) {
+    if (!group) {
       container.logger.info(
         `Automod: alert for ${message.author.id} suppressed by cooldown (score ${score}, ${tier})${
           autoAction ? `; auto-action: ${JSON.stringify(autoAction)}` : ''
@@ -351,10 +363,7 @@ export class MessageCreateListener extends Listener {
       );
       return;
     }
-    markAlerted(message.author.id, now, rank);
-
-    // Reserved before sending, so raiders arriving meanwhile join this alert.
-    const group = reserveRaidAlert({ incident, autoAction, evidence: evidenceRef, now });
+    if (group.id) await recordRaidAutoAction(group.id, incident, autoAction, evidenceRef);
     const sent = await this.postAlert(message, incident, autoAction, evidenceRef);
     if (sent) await group.attach(sent.message, sent.member);
     else group.cancel();

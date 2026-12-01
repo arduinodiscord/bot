@@ -105,13 +105,15 @@ const sharesImage = (alert: RaidAlert, contentIds: string[], hashes: string[]): 
 
 /** Handle on a reserved alert: attach the posted message, or give up. */
 export interface RaidAlertReservation {
+  /** The alert's (incident) id, or null when the incident is not grouped. */
+  id: string | null;
   /** The alert was posted: start editing it (catching up on merges so far). */
   attach(message: EditableAlert, member: GuildMember | null): Promise<void>;
   /** Posting failed: stop grouping into it. */
   cancel(): void;
 }
 
-const NO_RESERVATION: RaidAlertReservation = { attach: async () => {}, cancel: () => {} };
+const NO_RESERVATION: RaidAlertReservation = { id: null, attach: async () => {}, cancel: () => {} };
 
 /**
  * Reserve a group for an image alert about to be posted, BEFORE the (slow)
@@ -121,7 +123,7 @@ const NO_RESERVATION: RaidAlertReservation = { attach: async () => {}, cancel: (
  */
 export function reserveRaidAlert(opts: {
   incident: Incident;
-  autoAction: AutoActionResult | null;
+  autoAction?: AutoActionResult | null;
   evidence?: { image?: Buffer; previewUrl?: string };
   now?: number;
 }): RaidAlertReservation {
@@ -151,9 +153,10 @@ export function reserveRaidAlert(opts: {
     chain: Promise.resolve(),
     closed: false,
   };
-  recordAuto(alert, incident, opts.autoAction);
+  recordAuto(alert, incident, opts.autoAction ?? null);
   alerts.set(alert.id, alert);
   return {
+    id: alert.id,
     attach: async (message, member) => {
       alert.message = message;
       alert.member = member;
@@ -173,22 +176,20 @@ export function reserveRaidAlert(opts: {
 
 /**
  * Merge an image incident into an open alert for the same image, if there is
- * one. Returns true when merged (the caller must not post a new alert); the
- * returned promise settles once any immediate edit is done.
+ * one. Returns the alert's id when merged (the caller must not post a new
+ * alert), else null. Synchronous, so it runs before the slow auto-actions:
+ * raiders whose checks overlap still land in one alert. Report what the bot
+ * then did with recordRaidAutoAction.
  *
  * `authorIsRaider`: whether the incident's author may be acted on by the
  * alert's account buttons. A member who posted the image with a real message
- * is listed but not added, unless the bot itself was confident (high+).
+ * is listed but not added, unless the bot itself was confident (high+), and
+ * their message is not added either, so Delete/Scam/Spam never remove it.
  */
-export async function mergeIntoRaidAlert(
+export function mergeIntoRaidAlert(
   incident: Incident,
-  opts: {
-    autoAction: AutoActionResult | null;
-    authorIsRaider: boolean;
-    evidence?: { image?: Buffer; previewUrl?: string };
-    now?: number;
-  }
-): Promise<boolean> {
+  opts: { authorIsRaider: boolean; now?: number }
+): string | null {
   const now = opts.now ?? Date.now();
   let alert: RaidAlert | undefined;
   let merged: Incident | undefined;
@@ -202,10 +203,12 @@ export async function mergeIntoRaidAlert(
     merged = open;
     break;
   }
-  if (!alert || !merged) return false;
+  if (!alert || !merged) return null;
 
-  const seen = new Set(merged.messages.map((m) => m.messageId));
-  for (const m of incident.messages) if (!seen.has(m.messageId)) merged.messages.push(m);
+  if (opts.authorIsRaider) {
+    const seen = new Set(merged.messages.map((m) => m.messageId));
+    for (const m of incident.messages) if (!seen.has(m.messageId)) merged.messages.push(m);
+  }
   merged.contentIds = [...new Set([...merged.contentIds, ...incident.contentIds])];
   merged.hashes = [...new Set([...merged.hashes, ...incident.hashes])];
   for (const id of incident.contentIds) alert.contentIds.add(id);
@@ -226,16 +229,34 @@ export async function mergeIntoRaidAlert(
   merged.learning = merged.learning && incident.learning;
   if (!merged.ocrText && incident.ocrText) merged.ocrText = incident.ocrText;
 
-  recordAuto(alert, incident, opts.autoAction);
-  merged.autoTimedOutUserIds = [...alert.timedOut];
-  merged.autoBannedUserIds = [...alert.banned];
-  if (!alert.hasImage && opts.evidence?.image) alert.pendingImage = opts.evidence.image;
-  else if (!alert.previewUrl && opts.evidence?.previewUrl) alert.previewUrl = opts.evidence.previewUrl;
-
   // The raider's own incident is never shown; its alert is the merged one.
   deleteIncident(incident.id);
-  await requestEdit(alert, now);
-  return true;
+  return alert.id;
+}
+
+/**
+ * Record what the bot did automatically for an incident that was merged into
+ * (or reserved) an alert, and refresh the alert. No-op once a moderator has
+ * acted on it.
+ */
+export function recordRaidAutoAction(
+  alertId: string,
+  incident: Incident,
+  autoAction: AutoActionResult | null,
+  evidence?: { image?: Buffer; previewUrl?: string },
+  now = Date.now()
+): Promise<void> {
+  const alert = alerts.get(alertId);
+  const merged = getIncident(alertId);
+  if (!alert || alert.closed || !merged) return Promise.resolve();
+  recordAuto(alert, incident, autoAction);
+  merged.autoTimedOutUserIds = [...alert.timedOut];
+  merged.autoBannedUserIds = [...alert.banned];
+  if (!alert.hasImage && evidence?.image) alert.pendingImage = evidence.image;
+  else if (!alert.previewUrl && evidence?.previewUrl) alert.previewUrl = evidence.previewUrl;
+  // A reserved alert still being posted is sent with this already included.
+  if (!alert.message) return Promise.resolve();
+  return requestEdit(alert, now);
 }
 
 /** Edit now, or (within the edit interval) once the interval has passed. */
