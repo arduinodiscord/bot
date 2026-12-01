@@ -189,13 +189,15 @@ export function userMessageThreadEmbed(input: {
   content: string;
   attachments: readonly StoredAttachment[];
   stickers?: readonly string[];
+  /** When the member sent it (DMs held during the confirm prompt are relayed later). */
+  sentAt?: Date;
 }): APIEmbed {
   const embed: APIEmbed = {
     color: COLORS.user,
     author: { name: clip(input.authorName, EMBED_LIMITS.authorName), ...(input.avatarUrl ? { icon_url: input.avatarUrl } : {}) },
     description: body(input.content),
     footer: { text: 'User' },
-    timestamp: new Date().toISOString(),
+    timestamp: (input.sentAt ?? new Date()).toISOString(),
   };
   const withFiles = withAttachments(embed, input.attachments);
   return input.stickers?.length
@@ -243,6 +245,8 @@ export function staffReplyThreadEmbed(input: {
   attachments: readonly StoredAttachment[];
   delivered: boolean;
   label?: string;
+  /** Files that did not reach the user, e.g. "a.zip (too large)". */
+  droppedFiles?: string;
 }): APIEmbed {
   const kind = input.label ?? (input.anonymous ? 'Anonymous reply' : 'Reply');
   const embed: APIEmbed = {
@@ -256,7 +260,14 @@ export function staffReplyThreadEmbed(input: {
     },
     timestamp: new Date().toISOString(),
   };
-  return withAttachments(embed, input.attachments);
+  const withFiles = withAttachments(embed, input.attachments);
+  return input.droppedFiles
+    ? {
+        ...withFiles,
+        color: COLORS.failed,
+        fields: [...(withFiles.fields ?? []), { name: 'Not delivered to the user', value: clip(input.droppedFiles, EMBED_LIMITS.fieldValue) }],
+      }
+    : withFiles;
 }
 
 /** An internal note in the staff thread. */

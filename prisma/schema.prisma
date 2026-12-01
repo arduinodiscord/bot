@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -105,8 +106,9 @@ model AutomodFilter {
 
 // --- Modmail ---
 // Members DM the bot; each conversation is a ticket with a staff thread.
-// Full transcripts are stored. Closed tickets (with their messages) are
-// deleted after MODMAIL_RETENTION_DAYS (default 365) by the retention sweep.
+// Full transcripts are stored. Closed tickets (with their messages, their
+// staff thread and their log-channel transcript) are deleted after
+// modmail.retentionDays (default 365) by the modmail sweep.
 
 enum ModmailTicketStatus {
   open
@@ -120,8 +122,8 @@ enum ModmailDirection {
   system // bot bookkeeping: opened, scheduled close, block, closed, ...
 }
 
-/// One modmail conversation. At most one open ticket per user is enforced by
-/// the bot (per-user lock), not the database.
+/// One modmail conversation. At most one open ticket per user: the bot
+/// serialises opening per user, and a partial unique index backs it up.
 model ModmailTicket {
   id                   String              @id @default(uuid())
   userId               String              @db.VarChar
@@ -139,8 +141,13 @@ model ModmailTicket {
   scheduledCloseBy     String?             @db.VarChar
   scheduledCloseReason String?             @db.VarChar
   scheduledCloseSilent Boolean             @default(false)
+  /// The transcript posted to the log channel on close, deleted with the
+  /// ticket (and its thread) at the retention cutoff.
+  logChannelId         String?             @db.VarChar
+  logMessageId         String?             @db.VarChar
   messages             ModmailMessage[]
 
+  @@unique([userId], map: "ModmailTicket_userId_open_key", where: { status: "open" })
   @@index([userId, status])
   @@index([status, scheduledCloseAt])
   @@index([status, closedAt])
