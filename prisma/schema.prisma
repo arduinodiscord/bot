@@ -86,6 +86,13 @@ model ModerationAction {
   revokedBy   String?   @db.VarChar
   /// Why the warning was revoked (/delwarn reason), if one was given.
   revokeReason String?  @db.VarChar
+  /// /reason edits: the reason before the latest edit, and who edited it when.
+  previousReason String?   @db.VarChar
+  reasonEditedBy String?   @db.VarChar
+  reasonEditedAt DateTime? @db.Timestamptz(6)
+  /// Where the mod-action log embed was posted, so /reason can update it.
+  logChannelId   String?   @db.VarChar
+  logMessageId   String?   @db.VarChar
 
   @@index([targetId, time])
 }

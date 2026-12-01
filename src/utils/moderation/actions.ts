@@ -110,8 +110,17 @@ export async function recordModAction(
   );
   // logModerationAction returns null both without a database and on failure.
   const saveFailed = recordId === null && getPrisma() !== null;
-  const posted = await postModActionLog(client, { ...entry, recordId });
-  return { recordId, saveFailed, logFailed: posted === 'failed' };
+  const posted = await sendModActionLog(client, { ...entry, recordId });
+  // Remember where the log embed is, so /reason can edit it later. Best effort.
+  const prisma = getPrisma();
+  if (recordId && posted.message && prisma)
+    await prisma.moderationAction
+      .update({
+        where: { id: recordId },
+        data: { logChannelId: posted.message.channelId, logMessageId: posted.message.id },
+      })
+      .catch((error) => container.logger.warn('Moderation: saving the log message id failed:', error));
+  return { recordId, saveFailed, logFailed: posted.result === 'failed' };
 }
 
 /** Post an action embed to the mod-action log channel, if one is configured. */
@@ -119,24 +128,34 @@ export async function postModActionLog(
   client: Client,
   entry: ModActionEntry
 ): Promise<LogPostResult> {
-  if (!config.modActionLogChannelId) return 'skipped';
+  return (await sendModActionLog(client, entry)).result;
+}
+
+/** The mod-action log channel, or null (logged) when it is set but unusable. */
+export async function modActionLogChannel(client: Client) {
+  const channel = await client.channels.fetch(config.modActionLogChannelId).catch(() => null);
+  if (channel?.isSendable()) return channel;
+  container.logger.warn(
+    `Moderation: log channel ${config.modActionLogChannelId} is not a sendable channel.`
+  );
+  return null;
+}
+
+async function sendModActionLog(
+  client: Client,
+  entry: ModActionEntry
+): Promise<{ result: LogPostResult; message?: { id: string; channelId: string } }> {
+  if (!config.modActionLogChannelId) return { result: 'skipped' };
   try {
-    const channel = await client.channels
-      .fetch(config.modActionLogChannelId)
-      .catch(() => null);
-    if (!channel?.isSendable()) {
-      container.logger.warn(
-        `Moderation: log channel ${config.modActionLogChannelId} is not a sendable channel.`
-      );
-      return 'failed';
-    }
-    await channel.send({
+    const channel = await modActionLogChannel(client);
+    if (!channel) return { result: 'failed' };
+    const message = await channel.send({
       embeds: [buildModActionEmbed(entry)],
       allowedMentions: { parse: [] },
     });
-    return 'posted';
+    return { result: 'posted', message: { id: message.id, channelId: message.channelId } };
   } catch (error) {
     container.logger.error('Moderation: posting to the action log failed:', error);
-    return 'failed';
+    return { result: 'failed' };
   }
 }
