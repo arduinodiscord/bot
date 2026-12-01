@@ -46,7 +46,7 @@ Co-Authored-By: Claude <noreply@anthropic.com>
 
 **Automod pipeline** (`src/utils/automod/`):
 - `signature.ts` — cheap metadata fingerprint per image attachment
-- `phash.ts` — perceptual hash (dHash) via Jimp for near-duplicate matching
+- `phash.ts` — content id (SHA-256) and DCT perceptual hash (pHash) via Jimp for every image on a message (up to 10), for exact and near-duplicate matching
 - `tracker.ts` — in-memory sliding-window state for burst and cross-channel fan-out detection
 - `flood.ts` — short-message flood detector
 - `crosspost.ts` — cross-channel question-spam detector (Jaccard similarity + new-member spread)

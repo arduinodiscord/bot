@@ -2,7 +2,7 @@ import { Events, Listener, container } from '@sapphire/framework';
 import { type GuildMember, type Message } from 'discord.js';
 import { config, automodConfig } from '../utils/config';
 import { isHelper, isModerator } from '../utils/roles';
-import { imageSignatures, isRaidShaped, messageText } from '../utils/automod/signature';
+import { imageAttachments, imageSignatures, isRaidShaped, messageText } from '../utils/automod/signature';
 import { imageFingerprints, fetchEvidence, type ImageFingerprint } from '../utils/automod/phash';
 import { ocrMessage } from '../utils/automod/ocr';
 import {
@@ -93,6 +93,15 @@ export class MessageCreateListener extends Listener {
     const contentIds = unvetted.flatMap((i) => (i.contentId ? [i.contentId] : []));
     const hashes = unvetted.flatMap((i) => (i.hash ? [i.hash] : []));
     const block = checkBlocklist(fp.contentIds, hashes);
+    // The image moderators should see: the one that matched the blocklist (it
+    // may be any of up to 10), otherwise the first.
+    const shownImage = Math.max(
+      0,
+      fp.images.findIndex((i) => {
+        const hit = checkBlocklist(i.contentId ? [i.contentId] : [], i.hash && !vetted(i) ? [i.hash] : []);
+        return hit.exact !== null || hit.near !== null;
+      })
+    );
     // Skip only when EVERY image is a moderator-vetted exact image: one
     // allowlisted picture must not carry a scam image through with it.
     if (fp.images.length === imageCount && unvetted.length === 0 && block.exact !== 'scam') {
@@ -282,7 +291,7 @@ export class MessageCreateListener extends Listener {
     let evidence: Buffer | undefined;
     if (tier === 'critical' || tier === 'high') {
       // Grab a copy of the image first: once deleted, moderators can't see it.
-      const evidenceFetch = fetchEvidence(message);
+      const evidenceFetch = fetchEvidence(message, shownImage);
       const attempted = Math.min(
         messages.length,
         countAlreadyDeleted(messages) + MAX_DELETE_PER_INCIDENT
@@ -324,7 +333,7 @@ export class MessageCreateListener extends Listener {
 
     await this.postAlert(message, incident, autoAction, {
       image: evidence,
-      previewUrl: message.attachments.first()?.proxyURL,
+      previewUrl: imageAttachments(message)[shownImage]?.proxyURL,
     });
   }
 

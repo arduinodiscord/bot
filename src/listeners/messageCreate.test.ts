@@ -460,3 +460,12 @@ test('R5: forwarded scam images are checked like posted ones', async () => {
   await listener.run(fwd as unknown as Message);
   assert.ok(world.bans.some((b) => b.userId === 'forwarder'));
 });
+
+test('R6: a confirmed scam image hidden as the 5th attachment is still matched', async () => {
+  await addToBlocklist([contentIdOf(raidA)], [], 'mod', 'test', 'scam');
+  const fillers = await Promise.all([41, 42, 43, 44].map((seed) => makeImage(seed)));
+  const m = await post(addNewMember('fifth'), { images: [...fillers, raidA], channelId: 'general' });
+  assert.ok(world.bans.some((b) => b.userId === 'fifth'), 'the 5th image is fingerprinted and auto-bans');
+  assert.ok(deletedIds().includes(m.id));
+  assert.equal(tierOf(imageAlerts().at(-1)!), 'CRITICAL');
+});
