@@ -236,7 +236,7 @@ export function buildAlertPayload(
   if (others.size > 0) {
     const all = [incident.userId, ...others];
     const cap = 25;
-    const raid = new Set(targets);
+    const raid = new Set([incident.userId, ...incident.raidUserIds]);
     const accountsValue =
       all
         .slice(0, cap)
