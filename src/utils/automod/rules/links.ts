@@ -40,15 +40,18 @@ export function canonicalDomainEntry(entry: string): string | null {
 }
 
 /**
- * Markdown emphasis, strike and spoiler markers (`_`, `*`, `~`, `|`) around a
- * word: "_https://x.ru_", "__x.ru__", "||discord.gg/x||". Discord renders the
- * link inside them, so they are blanked out before extraction. Markers inside
- * a word ("my_page") stay, so paths and identifiers aren't split.
+ * Markdown emphasis, strike and spoiler markers (`_`, `*`, `~`, `|`) at the
+ * outer edges of a whitespace-separated token: "_x.ru_", "__x.ru__",
+ * "||discord.gg/x||". Discord renders the link inside them. Markers inside a
+ * token are never touched: "https://discord.com_@evil.ru" opens evil.ru, and
+ * splitting it would hide that.
  */
-const MARKDOWN_EDGES = /(?<![\p{L}\p{N}])[*_~|]+|[*_~|]+(?![\p{L}\p{N}])/gu;
+const LEADING_MARKERS = /(^|[\s([])[*_~|]+/g;
+const TRAILING_MARKERS = /[*_~|]+(?=$|[\s)\].,;:!?])/g;
 
-/** Deobfuscated text with markdown markers around words blanked out. */
-const linkText = (text: string): string => deobfuscate(text).replace(MARKDOWN_EDGES, ' ');
+/** Deobfuscated text with markdown markers at token edges blanked out (for bare domains and invites). */
+const edgeStripped = (clean: string): string =>
+  clean.replace(LEADING_MARKERS, '$1 ').replace(TRAILING_MARKERS, ' ');
 
 const URL_RE = /(?<![a-z0-9])https?:\/\/[^\s<>"'`]+/gi;
 const BARE_DOMAIN_RE = /(?<![\p{L}\p{N}_@.-])((?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+[\p{L}][\p{L}\p{N}-]{1,62})(?![\p{L}\p{N}_-])/gu;
@@ -81,12 +84,15 @@ const TEXT_TLDS = new Set(
  * "discord.js", "Serial.print", "config.h") are never read as hosts.
  */
 export function extractHosts(text: string): string[] {
-  const clean = linkText(text);
+  const deobfuscated = deobfuscate(text);
   const hosts = new Set<string>();
-  for (const match of clean.matchAll(URL_RE)) {
+  // Whole URL tokens: the lookbehind lets "_https://" match, and hostOfUrl
+  // trims trailing markers, so nothing inside the URL (userinfo) is split.
+  for (const match of deobfuscated.matchAll(URL_RE)) {
     const host = hostOfUrl(match[0]);
     if (host) hosts.add(host);
   }
+  const clean = edgeStripped(deobfuscated);
   for (const match of clean.matchAll(BARE_DOMAIN_RE)) {
     const host = canonicalHost(match[1]);
     if (!host) continue;
@@ -247,7 +253,7 @@ const INVITE_RE = new RegExp(
  * forms. Codes keep their case.
  */
 export function extractInvites(text: string): InviteRef[] {
-  const clean = linkText(text);
+  const clean = edgeStripped(deobfuscate(text));
   const out = new Map<string, InviteRef>();
   for (const m of clean.matchAll(INVITE_RE)) {
     const g = m.groups ?? {};
