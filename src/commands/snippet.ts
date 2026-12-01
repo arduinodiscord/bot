@@ -10,6 +10,8 @@ import {
   type AutocompleteInteraction,
 } from 'discord.js';
 import tags from '../utils/tags';
+import { isHomeGuild } from '../utils/homeGuild';
+import { interactionIsStaff } from '../utils/modmail/permissions';
 import { clip } from '../utils/moderation/embeds';
 import { doReply } from '../utils/modmail/actions';
 import { runInTicket } from '../utils/modmail/commandRun';
@@ -76,6 +78,9 @@ export class SnippetCommand extends Command {
   }
 
   public override async autocompleteRun(interaction: AutocompleteInteraction) {
+    // Snippet names are staff-only: nothing for other servers or non-staff.
+    if (!isHomeGuild(interaction.guildId) || !interactionIsStaff(interaction))
+      return interaction.respond([]).catch(() => undefined);
     const prisma = modmailDb();
     const custom = prisma ? await listSnippetNames(prisma).catch(() => []) : [];
     const typed = String(interaction.options.getFocused());

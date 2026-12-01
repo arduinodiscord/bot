@@ -5,6 +5,7 @@ import {
   type ChatInputCommandInteraction,
   type ModalSubmitInteraction,
 } from 'discord.js';
+import { isHomeGuild } from '../homeGuild';
 import { NOT_STAFF_MESSAGE, interactionIsStaff } from './permissions';
 import { getTicketByThread, modmailDb } from './service';
 import type { StaffIdentity, StoredAttachment, TicketRecord } from './types';
@@ -40,6 +41,8 @@ export const MODMAIL_OFF_MESSAGE =
 /** Check the invoker is modmail staff and modmail is running. Returns a refusal or null. */
 export function staffGate(interaction: Repliable): string | null {
   if (!modmailDb()) return MODMAIL_OFF_MESSAGE;
+  // Moderate Members in some other server must not reach this server's modmail.
+  if (!isHomeGuild(interaction.guildId)) return NOT_STAFF_MESSAGE;
   if (!interactionIsStaff(interaction)) return NOT_STAFF_MESSAGE;
   return null;
 }
