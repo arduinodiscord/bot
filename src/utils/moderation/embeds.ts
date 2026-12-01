@@ -14,7 +14,8 @@ export type ModAction =
   | 'unban'
   | 'purge'
   | 'modmail-block'
-  | 'modmail-unblock';
+  | 'modmail-unblock'
+  | 'note';
 
 /**
  * Display names for every `action` value in ModerationAction, including the
@@ -22,6 +23,7 @@ export type ModAction =
  */
 const ACTION_LABEL: Record<string, string> = {
   warn: 'Warning',
+  note: 'Note',
   unwarn: 'Warning revoked',
   clearwarnings: 'Warnings cleared',
   timeout: 'Timeout',
@@ -64,6 +66,7 @@ const ACTION_COLOR: Record<ModAction, number> = {
   purge: 0x868e96, // grey
   'modmail-block': 0xe8590c,
   'modmail-unblock': 0x2f9e44,
+  note: 0x868e96, // grey: context, not a sanction
 };
 
 /** Short, typeable form of a ModerationAction id (a UUID). */
@@ -140,6 +143,10 @@ export function formatHistoryRow(row: HistoryRow): string {
   const head = `\`${shortId(row.id)}\` **${actionLabel(row.action)}** ${time(row.time, TimestampStyles.ShortDate)} (${time(row.time, TimestampStyles.RelativeTime)}) by <@${row.moderatorId}>`;
   const reason = `> ${clip(row.reason || 'No reason given', HISTORY_REASON_MAX)}`;
   if (!row.revokedAt) return `${head}\n${reason}`;
+  if (row.action === 'note') {
+    const by = row.revokedBy ? ` by <@${row.revokedBy}>` : '';
+    return `~~${head}~~\n*Removed${by} ${time(row.revokedAt, TimestampStyles.RelativeTime)}*`;
+  }
   const by = row.revokedBy ? ` by <@${row.revokedBy}>` : '';
   const why = row.revokeReason ? `: ${clip(row.revokeReason, HISTORY_REASON_MAX)}` : '';
   return `~~${head}~~\n${reason}\n*Revoked${by} ${time(row.revokedAt, TimestampStyles.RelativeTime)}${why}*`;

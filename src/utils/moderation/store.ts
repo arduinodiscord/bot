@@ -104,3 +104,38 @@ export async function revokeWarning(
   });
   return result.count > 0;
 }
+
+/** A user's mod notes (removed ones included), newest first. */
+export function fetchNotes(prisma: PrismaClient, targetId: string): Promise<HistoryRow[]> {
+  return prisma.moderationAction.findMany({
+    where: { targetId, action: 'note' },
+    orderBy: { time: 'desc' },
+    take: HISTORY_FETCH_LIMIT,
+    select: HISTORY_SELECT,
+  });
+}
+
+/** Notes whose id starts with the given prefix (at most 2, to spot ambiguity). */
+export function findNotes(
+  prisma: PrismaClient,
+  idPrefix: string
+): Promise<(HistoryRow & { targetId: string })[]> {
+  return prisma.moderationAction.findMany({
+    where: { action: 'note', id: { startsWith: idPrefix.toLowerCase() } },
+    take: 2,
+    select: { ...HISTORY_SELECT, targetId: true },
+  });
+}
+
+/**
+ * Remove a note. Its text is erased (a wrong note shouldn't linger); the row
+ * stays, marked removed, so the history shows a note existed and who removed
+ * it. Returns whether it changed.
+ */
+export async function removeNote(prisma: PrismaClient, id: string, removedBy: string): Promise<boolean> {
+  const result = await prisma.moderationAction.updateMany({
+    where: { id, action: 'note', revokedAt: null },
+    data: { revokedAt: new Date(), revokedBy: removedBy, reason: null, previousReason: null },
+  });
+  return result.count > 0;
+}

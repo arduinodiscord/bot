@@ -67,6 +67,7 @@ All replies are visible only to you. Every action is posted to the action log an
 | `/warnings` | `/warnings user:@name` shows warnings and every other case, newest first |
 | `/delwarn` | `/delwarn id:1a2b3c4d reason:Issued by mistake` (ID from `/warnings`) |
 | `/clearwarnings` | `/clearwarnings user:@name reason:Clean slate` |
+| `/modnote` | `/modnote add user:@name note:Explained the cross-posting rule, took it well`. A quiet note for other moderators, not a warning: the member isn't told and it doesn't count toward timeouts. `/modnote list`, `/modnote remove id:...`. Notes also show in `/warnings`. |
 | `/reason` | `/reason case:1a2b3c4d reason:Better reason` (also updates the action log entry) |
 | `/timeout` or `/mute` | `/timeout user:@name duration:30` (a bare number is minutes; `2h`, `1d`, up to 28 days) |
 | `/untimeout` or `/unmute` | `/untimeout user:@name` |

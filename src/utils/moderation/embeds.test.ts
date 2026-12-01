@@ -89,3 +89,18 @@ test('history embed for a clean user', () => {
   assert.equal(embed.description, 'No moderation history.');
   assert.equal(shortId('abcdefgh-ijkl'), 'abcdefgh');
 });
+
+test('a note shows as a Note; a removed note shows no text', () => {
+  const note = row(1, { action: 'note', reason: 'Explained the cross-posting rule' });
+  assert.match(formatHistoryRow(note), /\*\*Note\*\*/);
+  assert.match(formatHistoryRow(note), /cross-posting/);
+  const removed = row(2, {
+    action: 'note',
+    reason: null,
+    revokedAt: new Date(),
+    revokedBy: '300000000000000000',
+  });
+  const text = formatHistoryRow(removed);
+  assert.match(text, /Removed by <@300000000000000000>/);
+  assert.doesNotMatch(text, /No reason given/);
+});

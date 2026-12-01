@@ -91,7 +91,7 @@ All commands are Discord **slash commands** — type `/` in the server.
 | `/openposts` | List open help posts waiting for an answer, oldest first (ephemeral) |
 | `/about` | Bot, Node, and version info |
 | `/ping` | Latency & uptime |
-| `/say channel:<#ch> title:… description:…` | **Manage Server** — send a custom embed (optional `fields` as `Name::Value \| Name::Value`, and `thumbnail`) |
+| `/say channel:<#ch> title:… description:…` | **Manager** — send a custom embed (optional `fields` as `Name::Value \| Name::Value`, and `thumbnail`) |
 | `/settings view\|get\|set\|reset\|history` | **Manage Server or a manager role** — view and change bot settings live (ephemeral) |
 
 Plus a **"Request more info"** right-click (message context-menu) action that
@@ -102,23 +102,24 @@ posts the `needinfo` checklist to an asker in one click.
 
 | Command | Default permission | Description |
 |---|---|---|
-| `/warn user reason` | Moderate Members | Warn a member: records it, DMs them and logs it (auto-timeout at `WARN_TIMEOUT_THRESHOLD`) |
-| `/warnings user` | Moderate Members | Show a user's warnings and moderation history (needs the database) |
-| `/delwarn id [reason]` | Moderate Members | Revoke a warning by its ID (shown in `/warnings`) |
-| `/clearwarnings user [reason]` | Moderate Members | Revoke all of a user's active warnings (skips ones issued by a higher rank) |
-| `/reason case reason` | Moderate Members | Change the reason of a logged case (original moderator, a higher rank, or Manage Server) |
-| `/timeout user duration [reason]` (alias `/mute`) | Moderate Members | Time out a member (e.g. `10m`, `1h30m`, or a plain number of minutes; max 28 days) |
-| `/untimeout user [reason]` (alias `/unmute`) | Moderate Members | Remove a member's timeout |
-| `/kick user reason` | Kick Members | Kick a member from the server |
-| `/ban user reason [duration] [delete_messages]` | Ban Members | Ban a user (works by ID for users not in the server); with `duration` (e.g. `7d`, max 365d, needs the database) the ban is lifted automatically |
-| `/unban user_id [reason]` | Ban Members | Unban a user by their ID (cancels a scheduled temporary-ban unban) |
-| `/purge count [user] [reason]` | Manage Messages | Bulk-delete up to 100 recent messages in this channel, optionally from one user |
+| `/warn user reason` | Moderator | Warn a member: records it, DMs them and logs it (auto-timeout at `WARN_TIMEOUT_THRESHOLD`) |
+| `/warnings user` | Moderator | Show a user's warnings and moderation history (needs the database) |
+| `/delwarn id [reason]` | Moderator | Revoke a warning by its ID (shown in `/warnings`) |
+| `/modnote add/list/remove` | Moderator | Quiet notes about a member for other moderators; not a warning, the member isn't told. Shown in `/warnings` |
+| `/clearwarnings user [reason]` | Moderator | Revoke all of a user's active warnings (skips ones issued by a higher rank) |
+| `/reason case reason` | Moderator | Change the reason of a logged case (original moderator, a higher rank, or a manager) |
+| `/timeout user duration [reason]` (alias `/mute`) | Moderator | Time out a member (e.g. `10m`, `1h30m`, or a plain number of minutes; max 28 days) |
+| `/untimeout user [reason]` (alias `/unmute`) | Moderator | Remove a member's timeout |
+| `/kick user reason` | Moderator | Kick a member from the server |
+| `/ban user reason [duration] [delete_messages]` | Moderator | Ban a user (works by ID for users not in the server); with `duration` (e.g. `7d`, max 365d, needs the database) the ban is lifted automatically |
+| `/unban user_id [reason]` | Moderator | Unban a user by their ID (cancels a scheduled temporary-ban unban) |
+| `/purge count [user] [reason]` | Helper | Bulk-delete up to 100 recent messages in this channel, optionally from one user |
 | `/automod filter add\|remove\|list` · `/automod status` | Manage Server | Edit the banned-word list, website denylist and invite allowlist; show which rules are on and their thresholds |
 
 </details>
 
 <details>
-<summary><strong>📬 Modmail commands</strong> (Moderate Members by default; used inside a ticket thread)</summary>
+<summary><strong>📬 Modmail commands</strong> (moderators; used inside a ticket thread)</summary>
 
 | Command | Description |
 |---|---|

@@ -79,7 +79,7 @@ Create these as private staff channels (hidden from `@everyone`) for the feature
 | Modmail | One private thread per ticket (text channel) or one post per ticket (forum; tags named `Open`/`Closed` are applied if present) | View, Send, Send in Threads, Embed Links, Attach Files, Read History, Manage Threads, Create Private Threads (text channel) |
 | Modmail log | Closed tickets with a `.txt` transcript | View, Send, Embed Links, Attach Files |
 
-Modmail needs the database (Postgres), and the modmail slash commands default to **Moderate Members**; to let other staff roles use them, grant the commands to those roles in **Server Settings → Integrations**.
+Modmail needs the database (Postgres). Modmail is for moderators (see Roles below).
 
 ### Test server
 
@@ -195,13 +195,13 @@ Type `/` in your server — the bot's commands should appear:
 | `/solved [helper]` | thread owner, staff | Mark a help thread solved, credit the helper, archive it |
 | `/openposts` | everyone (ephemeral) | Digest of open help posts, oldest-waiting first |
 | `/ping`, `/about` | everyone | Health check / bot info |
-| Moderation: `/warn`, `/warnings`, `/delwarn`, `/clearwarnings`, `/reason`, `/timeout` (`/mute`), `/untimeout` (`/unmute`) | Moderate Members | Warnings, case reasons and timeouts, logged to the mod-action log |
-| Moderation: `/kick` · `/ban` (optionally temporary), `/unban` · `/purge` | Kick Members · Ban Members · Manage Messages | Remove members, bulk-delete recent messages. Bans, kicks and timeouts done with Discord's own tools are recorded too (needs View Audit Log) |
-| `/automod` | Manage Server | Edit the banned-word list, website denylist and invite allowlist; show rule status. `/automod keywords list/remove/block/unblock` reviews the scam words learned from confirmed images (also for manager roles); `/automod guide` posts and pins the alert button guide in the mod log |
-| Modmail: `/reply`, `/areply`, `/note`, `/snippet`, `/close`, `/block`, `/unblock`, `/contact` | Moderate Members | Answer and manage modmail tickets (inside a ticket thread) |
-| `/settings` | Manage Server, or a role in `roles.managerRoleIds` | View and change bot settings (see 6b) |
-| `/say` | Manage Server | Send a custom embed as the bot. `description` and field values take a literal `\n` for a line break. `fields` format: `Name::Value \| Name::Value` (e.g. `Rules::Be nice \| Help::Ask in #help`) |
-| **Request more info** (message context menu: right-click a message → **Apps**) | roles in `REQUEST_INFO_ROLE_IDS` and staff (cooldown; none for Manage Messages) | Replies to that message with the `needinfo` checklist for its author |
+| Moderation: `/warn`, `/warnings`, `/modnote`, `/delwarn`, `/clearwarnings`, `/reason`, `/timeout` (`/mute`), `/untimeout` (`/unmute`) | Moderator | Warnings, case reasons and timeouts, logged to the mod-action log |
+| Moderation: `/kick` · `/ban` (optionally temporary), `/unban` · `/purge` | Moderator (`/purge`: Helper) | Remove members, bulk-delete recent messages. Bans, kicks and timeouts done with Discord's own tools are recorded too (needs View Audit Log) |
+| `/automod` | Manager | Edit the banned-word list, website denylist and invite allowlist; show rule status. `/automod keywords list/remove/block/unblock` reviews the scam words learned from confirmed images ; `/automod guide` posts and pins the alert button guide in the mod log |
+| Modmail: `/reply`, `/areply`, `/note`, `/snippet`, `/close`, `/block`, `/unblock`, `/contact` | Moderator | Answer and manage modmail tickets (inside a ticket thread) |
+| `/settings` | Manager | View and change bot settings (see 6b) |
+| `/say` | Manager | Send a custom embed as the bot. `description` and field values take a literal `\n` for a line break. `fields` format: `Name::Value \| Name::Value` (e.g. `Rules::Be nice \| Help::Ask in #help`) |
+| **Request more info** (message context menu: right-click a message → **Apps**) | Trusted and up (cooldown, except for helpers and up) | Replies to that message with the `needinfo` checklist for its author |
 
 **Automod console active?**
 Confirm `MOD_LOG_CHANNEL_ID` is set (the bot logs a startup warning if it isn't). Post a test image in two different channels quickly — you should see an alert appear in the mod-log channel within seconds.
