@@ -281,6 +281,10 @@ export const warnEscalationConfig = {
   get windowDays() {
     return getSetting('moderation.warnTimeoutWindowDays');
   },
+  /** Appeal instructions added to the ban DM; empty = none. */
+  get banAppealText() {
+    return getSetting('moderation.banAppealText');
+  },
 };
 
 // --- Join-raid ---

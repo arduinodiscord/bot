@@ -20,7 +20,7 @@ import { joinReply, recordNote } from '../utils/moderation/outcome';
 import { formatDuration, parseBanDuration } from '../utils/moderation/duration';
 import { activeTempBan, cancelTempBans, scheduleTempBan } from '../utils/moderation/tempBans';
 import { getPrisma } from '../utils/db';
-import { modmailConfig } from '../utils/config';
+import { warnEscalationConfig } from '../utils/config';
 
 const HOUR = 60 * 60;
 
@@ -127,9 +127,9 @@ export class BanCommand extends Command {
           user,
           `You have been banned from **${interaction.guild.name}**.\nReason: ${clip(reason, REASON_MAX)}` +
             (unbanAt ? `\nThis ban ends ${endsAt(unbanAt)}.` : '') +
-            (modmailConfig.channelId && prisma
-              ? '\nTo appeal, reply here: your message goes to the moderators.'
-              : '')
+            // A banned user shares no server with the bot, so Discord won't
+            // let them DM it: appeals have to go somewhere else.
+            (warnEscalationConfig.banAppealText ? `\n${warnEscalationConfig.banAppealText}` : '')
         )
       : false;
     try {

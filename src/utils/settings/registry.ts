@@ -759,6 +759,13 @@ export const SETTINGS = {
     description: 'Only warnings newer than this many days count toward escalation.',
     env: 'WARN_TIMEOUT_WINDOW_DAYS',
   }),
+  'moderation.banAppealText': {
+    type: 'string',
+    default: '',
+    max: 300,
+    description:
+      'Line added to the ban DM telling the user how to appeal (e.g. a form link). Empty = no line. A banned user cannot DM the bot, so point to a form or email, not modmail.',
+  } as SettingDef<string>,
 
   // --- Modmail ------------------------------------------------------------------
   'modmail.channelId': snowflake({

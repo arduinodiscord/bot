@@ -42,6 +42,8 @@ export function validateValue(def: SettingDef, value: unknown): Validated {
       if (typeof value !== 'string') return fail('expected a string');
       const v = value.trim();
       if (v === '') return def.required ? fail('must not be empty') : ok('');
+      if (def.type === 'string' && def.max !== undefined && v.length > def.max)
+        return fail(`at most ${def.max} characters`);
       if (def.type === 'snowflake' && !SNOWFLAKE.test(v)) return fail(`"${v}" is not a Discord id`);
       if (def.type === 'duration') {
         const parsed = parseTimeoutDuration(v);
