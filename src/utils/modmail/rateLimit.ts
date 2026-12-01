@@ -62,6 +62,42 @@ export class SlidingWindow {
     return true;
   }
 
+  /**
+   * Check and record in one synchronous step, so concurrent callers can't
+   * all pass the check before any of them records. Returns a function that
+   * gives the slot back (call it if the action didn't happen), or null when
+   * the window is full.
+   */
+  public reserve(key: string, now = Date.now()): (() => void) | null {
+    if (!this.take(key, now)) return null;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const times = this.hits.get(key);
+      const i = times?.indexOf(now) ?? -1;
+      if (times && i >= 0) times.splice(i, 1);
+    };
+  }
+
+  /**
+   * Run `action` holding a reserved slot. The slot is kept only if the
+   * action resolves true; it is given back if it resolves false or throws.
+   * Returns 'full' (without running it) when no slot is free.
+   */
+  public async withSlot(key: string, action: () => Promise<boolean>, now = Date.now()): Promise<boolean | 'full'> {
+    const release = this.reserve(key, now);
+    if (!release) return 'full';
+    try {
+      const keep = await action();
+      if (!keep) release();
+      return keep;
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
   public get size(): number {
     return this.hits.size;
   }

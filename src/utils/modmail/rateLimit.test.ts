@@ -48,6 +48,31 @@ test('sliding window allows max hits per window and frees up as they age out', (
   assert.equal(w.take('a', 1050), false);
 });
 
+test('withSlot: N concurrent opens with cap K open at most K, even when all check first', async () => {
+  const w = new SlidingWindow(3, 60_000);
+  let opened = 0;
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  const results = await Promise.all(
+    Array.from({ length: 20 }, () =>
+      w.withSlot('all', async () => {
+        await tick(); // the open takes time; others arrive meanwhile
+        opened++;
+        return true;
+      }, 1000)
+    )
+  );
+  assert.equal(opened, 3);
+  assert.equal(results.filter((r) => r === 'full').length, 17);
+});
+
+test('withSlot gives the slot back when the open fails or is refused', async () => {
+  const w = new SlidingWindow(1, 60_000);
+  await assert.rejects(w.withSlot('all', async () => Promise.reject(new Error('boom')), 0));
+  assert.equal(await w.withSlot('all', async () => false, 0), false);
+  assert.equal(await w.withSlot('all', async () => true, 0), true);
+  assert.equal(await w.withSlot('all', async () => true, 0), 'full');
+});
+
 test('sliding window: record counts past the limit, allows() does not record, stale keys go', () => {
   const w = new SlidingWindow(1, 1000);
   w.record('a', 0);

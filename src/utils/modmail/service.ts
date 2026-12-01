@@ -235,17 +235,49 @@ export const BUSY_MESSAGE = 'Modmail is busy right now. Please try again in a fe
 
 /**
  * Whether members may open new tickets right now (the global wave limit).
- * The first refusal in a window is logged and posted to the log channel.
+ * Only a hint, used before showing the confirm prompt: the slot is taken
+ * atomically by openTicketAsMember. A refusal is reported (see warnWave).
  */
 export function globalOpenAllowed(client: Client, now = Date.now()): boolean {
   if (globalOpens.allows('all', now)) return true;
+  warnWave(client, now);
+  return false;
+}
+
+/**
+ * Open (or reuse) the member's own ticket, holding a slot of the global
+ * wave limit. The slot is reserved synchronously before anything is
+ * awaited, so a burst of concurrent confirms can't all slip past the
+ * check; it is given back if no new ticket was created. Returns null when
+ * the limit is reached and the member has no open ticket.
+ */
+export async function openTicketAsMember(
+  client: Client,
+  userId: string
+): Promise<{ ticket: TicketRecord; thread: ThreadChannel; created: boolean } | null> {
+  let result: { ticket: TicketRecord; thread: ThreadChannel; created: boolean } | null = null;
+  const outcome = await globalOpens.withSlot('all', async () => {
+    result = await openTicket(client, { userId, openedBy: userId });
+    return result.created;
+  });
+  if (outcome === 'full') {
+    // An already-open ticket doesn't need a slot.
+    const existing = await getOpenTicket(userId);
+    if (existing) return openTicket(client, { userId, openedBy: userId });
+    warnWave(client);
+    return null;
+  }
+  return result;
+}
+
+/** Log and post the first wave-limit refusal in each window. */
+function warnWave(client: Client, now = Date.now()): void {
   if (now - waveWarnedAt >= GLOBAL_OPEN_WINDOW_MS) {
     waveWarnedAt = now;
     const text = `Modmail: more than ${GLOBAL_OPEN_LIMIT} tickets opened in ${GLOBAL_OPEN_WINDOW_MS / 60_000} minutes. New tickets are refused until it slows down (members are told to try again later).`;
     log().warn(text);
     void postModmailLog(client, text);
   }
-  return false;
 }
 
 /**
@@ -421,7 +453,6 @@ export function openTicket(
       }
       throw error;
     }
-    if (origin === 'user') globalOpens.record('all');
 
     let ticket: TicketRecord;
     try {
