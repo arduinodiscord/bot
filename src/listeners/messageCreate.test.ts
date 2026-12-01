@@ -16,8 +16,8 @@ import { __resetFlood } from '../utils/automod/flood';
 import { __resetCrosspost } from '../utils/automod/crosspost';
 import { __resetGlobalIndex } from '../utils/automod/globalIndex';
 import { __resetBlocklist, addToBlocklist } from '../utils/automod/blocklist';
-import { __resetIncidents } from '../utils/automod/incidents';
-import { __resetKeywords } from '../utils/automod/keywords';
+import { __resetIncidents, createIncident } from '../utils/automod/incidents';
+import { __resetKeywords, listLearnedKeywords } from '../utils/automod/keywords';
 import { perceptualHashes, __resetPhash } from '../utils/automod/phash';
 import { AUTO_ACTION_FIELD } from '../utils/automod/console';
 import { __resetRaidAlerts, __setRaidEditIntervalForTests, __flushRaidAlerts } from '../utils/automod/raidAlerts';
@@ -627,4 +627,29 @@ test('G4: "Not spam" on a grouped alert lifts every automatic timeout', async ()
   const lifted = world.timeouts.filter((t) => t.duration === null).map((t) => t.userId).sort();
   assert.deepEqual(lifted, ['ns1', 'ns2', 'ns3']);
   assert.match(i.edits.at(-1)!, /Lifted the automatic timeouts \(3\)/);
+});
+
+test('K1: "Not spam" on a wrongly confirmed scam image unlearns the words its confirmation taught', async () => {
+  // An alert whose image text was read (OCR is off in the simulation).
+  const incident = createIncident({
+    userId: 'k1',
+    guildId: world.guild.id,
+    level: 'cluster',
+    reason: 'test',
+    messages: [],
+    contentIds: [contentIdOf(diagram)],
+    hashes: [],
+    tier: 'high',
+    ocrText: 'Claim your zzbonus reward withdraw instantly',
+  });
+  addMember('k1');
+  const confirmed = await clickConfirmed('confirmscam', incident.id);
+  assert.match(confirmed.edits.at(-1)!, /its text was added to the scam filter/);
+  assert.ok(listLearnedKeywords().some((k) => k.keyword === 'zzbonus'));
+
+  // The image comes back, is auto-banned, and a moderator says it was a mistake.
+  await post(addNewMember('k1b'), { images: [diagram] });
+  const i = await click('dismiss', incidentIdOf(imageAlerts().at(-1)!));
+  assert.match(i.edits.at(-1)!, /Unlearned \d+ scam word/);
+  assert.ok(!listLearnedKeywords().some((k) => k.keyword === 'zzbonus'));
 });

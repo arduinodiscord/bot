@@ -24,7 +24,7 @@ import {
 } from '../utils/automod/incidents';
 import { addToBlocklist, addToAllowlist, checkBlocklist, removeFromBlocklist } from '../utils/automod/blocklist';
 import { config } from '../utils/config';
-import { tokenizeOcr, learnKeywords } from '../utils/automod/keywords';
+import { tokenizeOcr, learnKeywords, unlearnKeywordsFor } from '../utils/automod/keywords';
 import {
   banMember,
   deleteIncidentMessages,
@@ -267,7 +267,7 @@ export class SpamModerationHandler extends InteractionHandler {
           incident.contentIds.length > 0 && checkBlocklist(incident.contentIds, []).exact !== 'scam';
         await addToBlocklist(incident.contentIds, incident.hashes, moderator.id, 'confirmed scam', 'scam');
         const learned = newImage && incident.ocrText.length > 0;
-        if (learned) await learnKeywords(tokenizeOcr(incident.ocrText), moderator.id);
+        if (learned) await learnKeywords(tokenizeOcr(incident.ocrText), moderator.id, incident.contentIds);
         this.forget(targets);
         return {
           summary: `Confirmed scam. Banned ${banned}/${targets.length} account(s) and deleted ${deleted} message(s). ${
@@ -283,6 +283,8 @@ export class SpamModerationHandler extends InteractionHandler {
         // Undo any earlier "Confirm scam/spam" on these images, then allowlist.
         const unblocked = text ? 0 : await removeFromBlocklist(incident.contentIds, incident.hashes);
         if (!text) await addToAllowlist(incident.contentIds, moderator.id, 'marked not spam');
+        // Take back the words a wrong "Confirm scam" of this image taught.
+        const unlearned = text ? [] : await unlearnKeywordsFor(incident.contentIds);
         this.forget([...new Set([incident.userId, ...incident.raidUserIds])]);
         // Undo the bot's own automatic timeouts. Deleted messages cannot be
         // restored, so say so.
@@ -313,7 +315,9 @@ export class SpamModerationHandler extends InteractionHandler {
         return {
           summary: `${text ? 'Dismissed.' : 'Marked as not spam.'}${
             unblocked > 0 ? ' Removed the image(s) from the blocklist.' : ''
-          }${!text && incident.contentIds.length > 0 ? ' The image(s) are allowlisted.' : ''}${undo}`,
+          }${!text && incident.contentIds.length > 0 ? ' The image(s) are allowlisted.' : ''}${
+            unlearned.length > 0 ? ` Unlearned ${unlearned.length} scam word(s) it had taught.` : ''
+          }${undo}`,
           targets: [incident.userId],
         };
       }

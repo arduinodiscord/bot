@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { APIEmbed, GuildMember } from 'discord.js';
-import { buildAlertPayload } from './console';
+import { buildAlertPayload, buildGuidePayload } from './console';
 import { createIncident, type IncidentLevel } from './incidents';
 import { embedLimitProblems } from '../embedLimits';
 
@@ -45,3 +45,8 @@ for (const level of ['cluster', 'blocklist', 'fanout', 'flood', 'crosspost'] as 
     assert.deepEqual(embedLimitProblems(embed), []);
   });
 }
+
+test('the pinned button guide fits Discord embed limits', () => {
+  const embed = (buildGuidePayload().embeds![0] as { toJSON(): APIEmbed }).toJSON();
+  assert.deepEqual(embedLimitProblems(embed), []);
+});

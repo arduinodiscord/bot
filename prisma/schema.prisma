@@ -72,6 +72,24 @@ model ScamKeyword {
   updatedAt DateTime @updatedAt @db.Timestamptz(6)
 }
 
+/// Words managers blocked with /automod keywords block: never learned again,
+/// and never matched as a scam keyword.
+model ScamKeywordBlock {
+  keyword   String   @id @db.VarChar
+  addedBy   String   @db.VarChar
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// The learned keywords one "Confirm scam" contributed, keyed by the confirmed
+/// images' content ids, so "Not spam" on that image can take them back.
+model ScamKeywordSource {
+  id         Int      @id @default(autoincrement())
+  contentIds String[] @db.VarChar
+  keywords   String[] @db.VarChar
+  addedBy    String   @db.VarChar
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+}
+
 /// Audit trail of moderation actions: automod console buttons and the
 /// moderation slash commands (/warn, /timeout, /ban, ...). A revoked warning
 /// (/delwarn) is kept and marked with revokedAt/revokedBy rather than deleted.
