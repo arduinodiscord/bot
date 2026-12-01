@@ -148,6 +148,33 @@ export const helpAssistConfig = {
   get staleArchiveMs() {
     return getSetting('help.staleArchiveHours') * HOUR_MS;
   },
+  /** Explain recognised errors the asker posts in their help post. */
+  get decoderAutoEnabled() {
+    return getSetting('help.decoder.autoEnabled');
+  },
+  /** The "Explain error" message context menu. */
+  get decoderContextMenuEnabled() {
+    return getSetting('help.decoder.contextMenuEnabled');
+  },
+  /** Similar solved posts in the first bot message of a new help post. */
+  get similarPostsEnabled() {
+    return getSetting('help.similar.enabled');
+  },
+  /** How far back (ms) solved posts are indexed for similar-post matching. */
+  get similarLookbackMs() {
+    return getSetting('help.similar.lookbackDays') * DAY_MS;
+  },
+  get similarMinScore() {
+    return getSetting('help.similar.minScore');
+  },
+  /** Tips for tiny error screenshots and blurry photos in help posts. */
+  get imageTipsEnabled() {
+    return getSetting('help.imageTips.enabled');
+  },
+  /** Laplacian variance below which an image counts as blurry (0 = off). */
+  get imageBlurThreshold() {
+    return getSetting('help.imageTips.blurThreshold');
+  },
 };
 
 /** Tunables for the image-spam, flood and cross-channel detectors. */
