@@ -80,6 +80,10 @@ The whole pipeline is triggered in `src/listeners/messageCreate.ts`. The three d
 - "Request more info" message context-menu (`src/commands/requestInfo.ts`).
 - Solve workflow (`/solved`, Mark Solved button, shared `src/utils/solveThread.ts`), auto-needinfo on thin posts, stale-post nudge/auto-archive (`staleHelpSweep.ts`, 72h/168h), `/openposts`. Help channels may be forum or text channels.
 
+## Calculators
+
+`/calc` (`src/commands/calc.ts`) only maps options; all math lives in pure, unit-tested modules in `src/utils/calc/`. Each returns a `CalcReply` (inputs, bold result lines, details, one-line formula, notes) that `calc/embed.ts` renders; bad input throws `CalcError`, shown ephemerally. Numbers go through `si.ts` `parseQuantity` (SI suffixes, `4k7`-style codes, optional unit). `expression.ts` is a hand-written tokenizer and recursive-descent parser: never use eval/Function/vm, and look names up with `Object.hasOwn`. The command's option text is close to Discord's per-command size limit (about 3.8k of 4k characters): prefer autocomplete over long choice lists.
+
 ## Testing a full setup
 
 `scripts/setup-test-server.mjs` creates every feature's channels in a test server (bot needs Administrator there) and writes their IDs to `.env`. Refuses to run against the Arduino server.

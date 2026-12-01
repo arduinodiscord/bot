@@ -194,6 +194,7 @@ Type `/` in your server — the bot's commands should appear:
 | `/tag` | everyone | Post a canned help answer |
 | `/solved [helper]` | thread owner, staff | Mark a help thread solved, credit the helper, archive it |
 | `/openposts` | everyone (ephemeral) | Digest of open help posts, oldest-waiting first |
+| `/calc` | everyone (public, or ephemeral with `private:true`) | Electronics and Arduino calculators (Ohm's law, resistor and capacitor codes, LED resistor, divider, RC, battery life, ADC, AVR timers and baud error, units, wire gauge, transistor, regulator). Needs no configuration |
 | `/ping`, `/about` | everyone | Health check / bot info |
 | Moderation: `/warn`, `/warnings`, `/delwarn`, `/clearwarnings`, `/reason`, `/timeout` (`/mute`), `/untimeout` (`/unmute`) | Moderate Members | Warnings, case reasons and timeouts, logged to the mod-action log |
 | Moderation: `/kick` · `/ban` (optionally temporary), `/unban` · `/purge` | Kick Members · Ban Members · Manage Messages | Remove members, bulk-delete recent messages. Bans, kicks and timeouts done with Discord's own tools are recorded too (needs View Audit Log) |
