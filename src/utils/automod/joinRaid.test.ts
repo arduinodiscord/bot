@@ -5,6 +5,7 @@ import { embedLimitProblems } from '../embedLimits';
 import {
   JoinRaidTracker,
   MAX_WAVE_MEMBERS,
+  MAX_WAVE_MS,
   accountAgeGate,
   buildRaidAlertButtons,
   buildRaidAlertEmbed,
@@ -82,16 +83,57 @@ test('one alert per wave: later joins update it until the wave goes quiet', () =
   assert.equal(second, 1);
 });
 
-test('a dismissed wave stays quiet but still collects joins', () => {
+test('a dismissed wave ends; only a fresh burst alerts again', () => {
   const t = tracker();
   let wave;
   for (let i = 0; i < 10; i++) {
     const d = t.record(join(i, T0 + i));
     if (d.action === 'alert') wave = d.wave;
   }
-  wave!.dismissed = true;
-  assert.equal(t.record(join(11, T0 + 100)).action, 'none');
-  assert.equal(wave!.joins.length, 11);
+  t.dismiss(wave!.id, T0 + 50);
+  assert.ok(wave!.dismissed);
+  assert.ok(wave!.closedAt);
+  // The joins before the dismissal no longer count toward a trigger.
+  for (let i = 20; i < 29; i++) assert.equal(t.record(join(i, T0 + 100 + i)).action, 'none');
+  assert.equal(wave!.joins.length, 10, 'the dismissed wave takes no more joins');
+  const d = t.record(join(29, T0 + 200));
+  assert.equal(d.action, 'alert');
+  if (d.action === 'alert') assert.notEqual(d.wave.id, wave!.id);
+});
+
+test('a wave closes when the join rate drops under the trigger', () => {
+  const t = tracker();
+  let wave;
+  for (let i = 0; i < 10; i++) {
+    const d = t.record(join(i, T0 + i * 1000));
+    if (d.action === 'alert') wave = d.wave;
+  }
+  // Background joins every 20s: the window falls back under 10 joins.
+  let closed;
+  for (let i = 0; i < 10 && !closed; i++) {
+    const d = t.record(join(100 + i, T0 + 10_000 + (i + 1) * 20_000));
+    if (d.action !== 'update') closed = d.closed;
+  }
+  assert.equal(closed, wave);
+  assert.ok(wave!.closedAt);
+  assert.ok(wave!.joins.length < 15, 'background joiners are not added to the wave');
+});
+
+test('a wave is capped in length; a raid still going starts a new wave', () => {
+  const t = tracker();
+  let at = T0;
+  const alerts: string[] = [];
+  let n = 0;
+  while (at < T0 + MAX_WAVE_MS + 60_000) {
+    const d = t.record(join(n++, (at += 2000)));
+    if (d.action === 'alert') alerts.push(d.wave.id);
+  }
+  assert.equal(alerts.length, 2);
+  const first = t.getWave(alerts[0])!;
+  assert.ok(first.closedAt);
+  assert.ok(first.lastJoinAt - first.startedAt < MAX_WAVE_MS);
+  // The new wave starts from the joins in the current window only.
+  assert.ok(t.getWave(alerts[1])!.startedAt >= first.lastJoinAt - thresholds.windowMs);
 });
 
 test('rejoins do not inflate the count', () => {

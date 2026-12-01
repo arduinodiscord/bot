@@ -19,6 +19,7 @@ import { config, joinRaidConfig } from '../utils/config';
 import { logModerationAction } from '../utils/automod/console';
 import {
   buildRaidAlertPayload,
+  isYoungAccount,
   joinRaidTracker,
   raidCustomId,
   type RaidButton,
@@ -91,11 +92,11 @@ export class JoinRaidHandler extends InteractionHandler {
           return await this.kick(interaction, wave, ephemeral);
         case 'dismiss': {
           if (wave.dismissed) return ephemeral('This alert was already dismissed.');
-          wave.dismissed = true;
+          joinRaidTracker.dismiss(wave.id, Date.now());
           wave.actions.push(`Dismissed by <@${interaction.user.id}>`);
           await logModerationAction(interaction.user.id, interaction.guild.id, 'raid-dismiss', `Join raid wave ${wave.id}`);
           await refreshAlert(wave);
-          return ephemeral('Dismissed. Further joins in this wave will not update the alert.');
+          return ephemeral('Dismissed. A new burst of joins will post a new alert.');
         }
       }
     } catch (error) {
@@ -185,16 +186,20 @@ export class JoinRaidHandler extends InteractionHandler {
   private async askKick(interaction: ButtonInteraction, wave: RaidWave) {
     if (wave.kickStarted)
       return interaction.reply({ content: 'A kick for this wave was already started.', flags: MessageFlags.Ephemeral });
+    const count = wave.joins.length;
+    const young = wave.joins.filter((j) => isYoungAccount(j, joinRaidConfig.youngAccountMs)).length;
+    const youngDays = Math.round(joinRaidConfig.youngAccountMs / 86_400_000);
     const confirm = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(raidCustomId('kickconfirm', wave.id))
-        .setLabel(`Kick ${wave.joins.length} account(s)`)
+        .setLabel(`Kick ${count} account(s)`)
         .setStyle(ButtonStyle.Danger)
     );
     return interaction.reply({
       content:
-        `This kicks the ${wave.joins.length} account(s) listed in the alert that are still in the server. ` +
-        'Staff and members with an immune role are skipped. Kicked users can rejoin.',
+        `Kick the **${count}** account(s) that joined during this wave? ` +
+        `**${young}** of them are younger than ${youngDays} days.\n` +
+        'Accounts that already left, staff and members above your role are skipped. Kicked users can rejoin.',
       components: [confirm],
       flags: MessageFlags.Ephemeral,
     });
