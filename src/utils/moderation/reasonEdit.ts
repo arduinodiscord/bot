@@ -49,10 +49,14 @@ export interface CaseRow {
   logMessageId: string | null;
 }
 
-/** Cases whose id starts with the prefix (at most 2, to spot ambiguity). */
+/**
+ * Cases whose id starts with the prefix (at most 2, to spot ambiguity).
+ * Mod notes are not cases: they have their own command and must never be
+ * posted to the action log, which a /reason edit does.
+ */
 export function findCases(prisma: PrismaClient, idPrefix: string): Promise<CaseRow[]> {
   return prisma.moderationAction.findMany({
-    where: { id: { startsWith: idPrefix.toLowerCase() } },
+    where: { id: { startsWith: idPrefix.toLowerCase() }, action: { not: 'note' } },
     take: 2,
     select: {
       id: true,

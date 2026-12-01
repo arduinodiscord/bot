@@ -98,6 +98,15 @@ export class ThreadMemo {
     e.set(key, n);
     return n;
   }
+
+  /** Undo one bump (a claim whose reply was never sent). */
+  public drop(threadId: string, key: string): void {
+    const e = this.threads.get(threadId);
+    const n = e?.get(key) ?? 0;
+    if (!e || n <= 0) return;
+    if (n === 1) e.delete(key);
+    else e.set(key, n - 1);
+  }
 }
 
 export const memo = new ThreadMemo();
@@ -112,10 +121,22 @@ export function pendingDecoded(threadId: string, decoded: readonly DecodedError[
   return decoded.filter((d) => d.auto && !m.has(threadId, `decoder:${d.id}`)).slice(0, MAX_DECODER_EMBEDS);
 }
 
+/**
+ * Claim these errors for this thread. Call it BEFORE any await (OCR, the
+ * reply), so a second message arriving meanwhile can't post them again; undo
+ * with {@link unrecordDecoded} if the reply isn't sent.
+ */
 export function recordDecoded(threadId: string, decoded: readonly DecodedError[], m: ThreadMemo = memo): void {
   if (decoded.length === 0) return;
   for (const d of decoded) m.bump(threadId, `decoder:${d.id}`);
   m.bump(threadId, 'decoder:replies');
+}
+
+/** Undo {@link recordDecoded}. */
+export function unrecordDecoded(threadId: string, decoded: readonly DecodedError[], m: ThreadMemo = memo): void {
+  if (decoded.length === 0) return;
+  for (const d of decoded) m.drop(threadId, `decoder:${d.id}`);
+  m.drop(threadId, 'decoder:replies');
 }
 
 /**

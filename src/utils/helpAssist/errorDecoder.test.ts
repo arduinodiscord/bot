@@ -174,3 +174,17 @@ test('captured names cannot inject markdown or mentions', () => {
 test('formatFixes renders a plain bullet list', () => {
   assert.equal(formatFixes(['a', 'b']), '- a\n- b');
 });
+
+test('exit status 1 is never posted unprompted, and not at all next to a real error', () => {
+  const paste = [
+    "sketch.ino: In function 'void loop()':",
+    "sketch.ino:12:5: error: 'class Servo' has no member named 'writ'",
+    'exit status 1',
+    "Compilation error: 'class Servo' has no member named 'writ'",
+  ].join('\n');
+  assert.deepEqual(autoDecodable(paste), []);
+  assert.ok(!decodeErrors(paste).some((d) => d.id === 'exit-status-1'));
+  // On its own (someone pasted only the last line), Explain error still explains it, but not unprompted.
+  assert.ok(decodeErrors('exit status 1').some((d) => d.id === 'exit-status-1'));
+  assert.deepEqual(autoDecodable('exit status 1'), []);
+});

@@ -405,6 +405,9 @@ const ENTRIES: ErrorEntry[] = [
     id: 'multiple-libraries',
     pattern: /Multiple libraries were found for "?([^"\n]{1,80})"?/i,
     fallbackOnly: true,
+    // Never unprompted: next to an error we don't recognise, "usually
+    // harmless" would read as if the post had no real problem.
+    auto: false,
     decode: () => ({
       title: 'Multiple libraries were found (usually harmless)',
       meaning: 'Two installed libraries provide the same header and the IDE picked one. This is a note, not the error.',
@@ -418,6 +421,8 @@ const ENTRIES: ErrorEntry[] = [
     id: 'exit-status-1',
     pattern: /exit status 1|Error compiling for board/i,
     fallbackOnly: true,
+    // Never unprompted: the asker usually pasted the real error too.
+    auto: false,
     decode: () => ({
       title: 'exit status 1',
       meaning: 'This line only says the build failed. The real error is further up in the output.',
@@ -462,7 +467,17 @@ export function decodeErrors(text: string): DecodedError[] {
   // watchdog message it repeats what that entry already says.
   const primary = found.filter((d) => d.id !== 'esp-reset-reason');
   if (primary.length > 0) return primary;
-  return found.length > 0 ? found : fallback;
+  if (found.length > 0) return found;
+  // "The real error is further up" is wrong when the paste already contains
+  // it (an error we just don't have an entry for).
+  return hasOtherErrorLine(scan) ? [] : fallback;
+}
+
+/** A compiler `error:` line other than the closing "exit status" summary. */
+function hasOtherErrorLine(text: string): boolean {
+  return text
+    .split('\n')
+    .some((line) => /\berror:/i.test(line) && !/exit status|Compilation error:\s*$|Error compiling for board/i.test(line));
 }
 
 /** The decoded errors worth an unprompted reply. */

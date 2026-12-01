@@ -1,6 +1,6 @@
 import { Events, Listener } from '@sapphire/framework';
 import { ChannelType, type Message } from 'discord.js';
-import { helpAssistConfig } from '../utils/config';
+import { automodConfig, helpAssistConfig } from '../utils/config';
 import { isHomeGuild } from '../utils/homeGuild';
 import { messageText } from '../utils/automod/signature';
 import { autoDecodable } from '../utils/helpAssist/errorDecoder';
@@ -13,7 +13,7 @@ import {
   memberIsTrusted,
   memo,
   pendingDecoded,
-  recordDecoded,
+  recordDecoded, unrecordDecoded,
   tagRow,
 } from '../utils/helpAssist/assist';
 
@@ -59,41 +59,63 @@ export class HelpAssistListener extends Listener {
     memo.bump(thread.id, 'askerMessages');
 
     const text = messageText(message);
-    let decoded = helpAssistConfig.decoderAutoEnabled ? pendingDecoded(thread.id, autoDecodable(text)) : [];
+    // Claims happen before any await, so messages arriving while the image
+    // checks run can't post the same thing again; they're released below if
+    // nothing is sent.
+    const decoded = helpAssistConfig.decoderAutoEnabled ? pendingDecoded(thread.id, autoDecodable(text)) : [];
+    recordDecoded(thread.id, decoded);
+    let fromImages: typeof decoded = [];
 
     let tips: string | null = null;
     const young = Date.now() - (thread.createdTimestamp ?? 0) < IMAGE_TIPS_MAX_THREAD_AGE_MS;
-    if (
+    // Brand-new accounts are skipped so a spam raid can't tie up the
+    // OCR/fingerprint queue the image automod depends on.
+    const newMember =
+      member.joinedTimestamp !== null && Date.now() - member.joinedTimestamp < automodConfig.newMemberWindowMs;
+    const imageClaim =
       helpAssistConfig.imageTipsEnabled &&
       message.attachments.size > 0 &&
       young &&
-      imageTipsOpen(thread.id)
-    ) {
+      !newMember &&
+      imageTipsOpen(thread.id);
+    if (imageClaim) {
+      memo.bump(thread.id, 'imageTips');
       const found = await inspectImages([...message.attachments.values()]);
       tips = buildImageTips(found);
       if (found.ocrText && helpAssistConfig.decoderAutoEnabled) {
         const seen = new Set(decoded.map((d) => d.id));
-        decoded = pendingDecoded(thread.id, [
-          ...decoded,
-          ...autoDecodable(found.ocrText).filter((d) => !seen.has(d.id)),
-        ]);
+        fromImages = pendingDecoded(
+          thread.id,
+          autoDecodable(found.ocrText).filter((d) => !seen.has(d.id))
+        );
+        recordDecoded(thread.id, fromImages);
       }
     }
+    const all = [...decoded, ...fromImages];
+    const release = () => {
+      unrecordDecoded(thread.id, decoded);
+      unrecordDecoded(thread.id, fromImages);
+      if (imageClaim) memo.drop(thread.id, 'imageTips');
+    };
+    // No tip needed for this image: let a later image in the thread get one.
+    if (imageClaim && !tips) memo.drop(thread.id, 'imageTips');
 
-    if (!tips && decoded.length === 0) return;
+    if (!tips && all.length === 0) return;
     const sent = await message
       .reply({
         content: tips ?? undefined,
-        embeds: decoded.map((d) => decoderEmbed(d, true)),
-        components: tagRow(decoded),
+        embeds: all.map((d) => decoderEmbed(d, true)),
+        components: tagRow(all),
         allowedMentions: { repliedUser: false },
       })
       .catch((error) => {
         this.container.logger.warn(`[helpAssist] Could not reply in ${thread.id}:`, error);
         return null;
       });
-    if (!sent) return;
-    recordDecoded(thread.id, decoded);
-    if (tips) memo.bump(thread.id, 'imageTips');
+    if (!sent) {
+      // Nothing was posted: let the next message try again.
+      if (imageClaim && !tips) unrecordDecoded(thread.id, [...decoded, ...fromImages]);
+      else release();
+    }
   }
 }

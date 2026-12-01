@@ -9,7 +9,7 @@ import {
   type AnyThreadChannel,
   type Message,
 } from 'discord.js';
-import { config, helpAssistConfig } from '../utils/config';
+import { automodConfig, config, helpAssistConfig } from '../utils/config';
 import universalEmbed from '../utils/embed';
 import { isHomeGuild } from '../utils/homeGuild';
 import { messageText } from '../utils/automod/signature';
@@ -23,7 +23,7 @@ import {
   memberIsTrusted,
   memo,
   pendingDecoded,
-  recordDecoded,
+  recordDecoded, unrecordDecoded,
   tagButtons,
 } from '../utils/helpAssist/assist';
 
@@ -36,7 +36,15 @@ interface Extras {
   similar: string | null;
   tips: string | null;
   decoded: DecodedError[];
+  /** Undo the once-per-thread claims when the message couldn't be posted. */
+  release: () => void;
 }
+
+const NO_EXTRAS: Extras = { similar: null, tips: null, decoded: [], release: () => {} };
+
+/** Within the automod's new-member window (image checks are skipped for them). */
+const isNewMember = (member: { joinedTimestamp: number | null }): boolean =>
+  member.joinedTimestamp !== null && Date.now() - member.joinedTimestamp < automodConfig.newMemberWindowMs;
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -85,7 +93,7 @@ export class ThreadCreateListener extends Listener {
 
     const starter = await this.fetchStarter(thread);
     const thin = helpAssistConfig.autoNeedinfo && starter !== null && this.isThinPost(thread, starter);
-    const extras = starter ? await this.assist(thread, starter) : { similar: null, tips: null, decoded: [] };
+    const extras = starter ? await this.assist(thread, starter) : NO_EXTRAS;
 
     const embed = new EmbedBuilder(universalEmbed).setDescription(
       thin ? AUTO_NEEDINFO_TEXT : SOLVED_ONLY_TEXT
@@ -99,30 +107,24 @@ export class ThreadCreateListener extends Listener {
         new ActionRowBuilder<ButtonBuilder>().addComponents(solvedButton(), ...tagButtons(extras.decoded)),
       ],
     };
-    const record = () => {
-      recordDecoded(thread.id, extras.decoded);
-      if (extras.tips) memo.bump(thread.id, 'imageTips');
-    };
     try {
       await thread.send(payload);
-      record();
     } catch (error) {
       // 40058: a forum post's thread can't take messages until the starter
       // message exists; it usually does a moment later.
       if (!isStarterNotReady(error)) {
         this.container.logger.warn(`[threadCreate] Could not post Mark Solved in ${thread.id}:`, error);
+        extras.release();
         return;
       }
       await delay(1500);
-      await thread
-        .send(payload)
-        .then(record)
-        .catch((retryError) =>
-          this.container.logger.warn(
-            `[threadCreate] Could not post Mark Solved in ${thread.id} after retrying:`,
-            retryError
-          )
+      await thread.send(payload).catch((retryError) => {
+        extras.release();
+        this.container.logger.warn(
+          `[threadCreate] Could not post Mark Solved in ${thread.id} after retrying:`,
+          retryError
         );
+      });
     }
   }
 
@@ -200,8 +202,12 @@ export class ThreadCreateListener extends Listener {
    * tips for a tiny error screenshot or an unreadable photo.
    */
   private async assist(thread: AnyThreadChannel, starter: Message): Promise<Extras> {
-    const none: Extras = { similar: null, tips: null, decoded: [] };
+    const none = NO_EXTRAS;
     if (starter.author.bot || thread.type === ChannelType.PrivateThread) return none;
+    // The asker is the thread's owner (as for later messages, see
+    // listeners/helpAssist.ts): a thread someone opened on another member's
+    // message gets no assists.
+    if (thread.ownerId && starter.author.id !== thread.ownerId) return none;
     const member = starter.member ?? (await thread.guild.members.fetch(starter.author.id).catch(() => null));
     if (!member || memberIsTrusted(member)) return none;
     memo.bump(thread.id, 'askerMessages');
@@ -217,9 +223,18 @@ export class ThreadCreateListener extends Listener {
       if (matches.length > 0) similar = `${SIMILAR_LEAD}\n${formatSimilar(matches)}`.slice(0, 1024);
     }
 
-    let found = helpAssistConfig.decoderAutoEnabled ? autoDecodable(text) : [];
+    // Claim before the slow image checks, so a follow-up message from the
+    // asker (listeners/helpAssist.ts) can't post the same thing meanwhile.
+    const decoded = helpAssistConfig.decoderAutoEnabled ? pendingDecoded(thread.id, autoDecodable(text)) : [];
+    recordDecoded(thread.id, decoded);
+    let fromImages: typeof decoded = [];
     let tips: string | null = null;
-    if (helpAssistConfig.imageTipsEnabled && starter.attachments.size > 0) {
+    // Brand-new accounts are skipped: a spam raid of image posts must not
+    // tie up the OCR/fingerprint queue the image automod depends on.
+    const imageClaim =
+      helpAssistConfig.imageTipsEnabled && starter.attachments.size > 0 && !isNewMember(member);
+    if (imageClaim) {
+      memo.bump(thread.id, 'imageTips');
       const inspection = await Promise.race([
         inspectImages([...starter.attachments.values()]),
         delay(IMAGE_CHECK_BUDGET_MS).then(() => null),
@@ -227,11 +242,18 @@ export class ThreadCreateListener extends Listener {
       if (inspection) {
         tips = buildImageTips(inspection);
         if (inspection.ocrText && helpAssistConfig.decoderAutoEnabled) {
-          const seen = new Set(found.map((d) => d.id));
-          found = [...found, ...autoDecodable(inspection.ocrText).filter((d) => !seen.has(d.id))];
+          const seen = new Set(decoded.map((d) => d.id));
+          fromImages = pendingDecoded(thread.id, autoDecodable(inspection.ocrText).filter((d) => !seen.has(d.id)));
+          recordDecoded(thread.id, fromImages);
         }
       }
+      if (!tips) memo.drop(thread.id, 'imageTips');
     }
-    return { similar, tips, decoded: pendingDecoded(thread.id, found) };
+    const release = () => {
+      unrecordDecoded(thread.id, decoded);
+      unrecordDecoded(thread.id, fromImages);
+      if (tips) memo.drop(thread.id, 'imageTips');
+    };
+    return { similar, tips, decoded: [...decoded, ...fromImages], release };
   }
 }

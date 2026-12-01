@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { DecodedError } from './errorDecoder';
 import {
   AUTO_FOOTER,
   MAX_DECODER_REPLIES_PER_THREAD,
@@ -11,6 +12,7 @@ import {
   pendingDecoded,
   recordDecoded,
   tagButtons,
+  unrecordDecoded,
   type AskerFacts,
 } from './assist';
 import { decodeErrors } from './errorDecoder';
@@ -94,4 +96,18 @@ test('embeds and buttons', () => {
     ['tag:avrdude', 'tag:power']
   );
   assert.deepEqual(tagButtons(decodeErrors(NOT_DECLARED)), []);
+});
+
+test('a claim blocks a second reply until released', () => {
+  const m = new ThreadMemo();
+  const err = [{ id: 'avrdude', auto: true } as DecodedError];
+  assert.equal(pendingDecoded('t', err, m).length, 1);
+  recordDecoded('t', err, m); // claimed before the slow work
+  assert.equal(pendingDecoded('t', err, m).length, 0, 'a concurrent message sees it claimed');
+  unrecordDecoded('t', err, m); // the reply failed
+  assert.equal(pendingDecoded('t', err, m).length, 1, 'released for the next message');
+  m.bump('t', 'imageTips');
+  m.drop('t', 'imageTips');
+  m.drop('t', 'imageTips'); // never goes below zero
+  assert.equal(m.count('t', 'imageTips'), 0);
 });

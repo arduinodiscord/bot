@@ -88,7 +88,7 @@ export class ReasonCommand extends Command {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
       const matches = await findCases(prisma, id);
-      if (matches.length === 0) return respond(interaction, `No case with ID \`${id}\`.`);
+      if (matches.length === 0) return respond(interaction, `No case with ID \`${id}\`. (Notes are changed with /modnote.)`);
       if (matches.length > 1)
         return respond(interaction, `More than one case starts with \`${id}\`. Type more of the ID.`);
       const row = matches[0];
