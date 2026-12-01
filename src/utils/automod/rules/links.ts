@@ -1,4 +1,5 @@
 import { domainToASCII, domainToUnicode } from 'node:url';
+import { registrableDomain, sameSite } from './domains';
 import { foldConfusables, stripInvisible } from './normalize';
 
 /**
@@ -156,16 +157,6 @@ export function editDistance(a: string, b: string, max = 3): number {
   return rows[a.length][b.length];
 }
 
-const SECOND_LEVEL = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac']);
-
-/** Approximate registrable domain ("a.b.example.co.uk" -> "example.co.uk"). No PSL, by design. */
-export function registrableDomain(host: string): string {
-  const labels = host.split('.');
-  if (labels.length <= 2) return host;
-  const take = labels[labels.length - 1].length === 2 && SECOND_LEVEL.has(labels[labels.length - 2]) ? 3 : 2;
-  return labels.slice(-take).join('.');
-}
-
 export const isOfficialHost = (host: string): boolean => OFFICIAL_DOMAINS.some((d) => domainMatches(host, d));
 
 /**
@@ -280,11 +271,6 @@ function domainsInLinkText(text: string): string[] {
   return out;
 }
 
-/** Same site for masked-link purposes: equal, nested subdomains, or same registrable domain. */
-function sameSite(a: string, b: string): boolean {
-  return domainMatches(a, b) || domainMatches(b, a) || registrableDomain(a) === registrableDomain(b);
-}
-
 export interface MaskedLinkMismatch {
   shown: string;
   target: string;
@@ -293,7 +279,8 @@ export interface MaskedLinkMismatch {
 /**
  * A markdown link whose visible text shows a domain other than the one it
  * opens, e.g. [steamcommunity.com/gift](https://steamcornmunity.ru). Both
- * sides are compared after lookalike folding. This is a more careful version
+ * sides are compared after lookalike folding; domains of the same owner
+ * (youtube.com and youtu.be, amazon.de and amzn.to) match (see domains.ts). This is a more careful version
  * of YAGPDB's masked-link regex, which flagged any domain-looking link text.
  */
 export function findMaskedLinkMismatch(text: string): MaskedLinkMismatch | null {

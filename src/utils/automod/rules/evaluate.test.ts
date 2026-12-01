@@ -56,8 +56,27 @@ test('staff-denylisted websites are spam', async () => {
   assert.equal(await ruleOf('look https://www.grabify.link/abc'), 'spam:denylist');
 });
 
-test('masked links with a mismatched domain are spam', async () => {
-  assert.equal(await ruleOf('[arduino.cc/download](https://arduino-free.top/x)'), 'spam:maskedLinks');
+test('masked links: bait gets the full Spam treatment, ordinary mismatches only alert', async () => {
+  const hit = async (text: string) => evaluateMessage(text, opts());
+  // Shows Discord, opens something else: bait.
+  const bait = await hit('[discord.com/gift](https://free-gifts.example/x)');
+  assert.equal(bait?.trigger, 'maskedLinks');
+  assert.ok(!bait?.alertOnly);
+  // Two ordinary sites: alert only.
+  const plain = await hit('[arduino.cc/download](https://arduino-mirror.example/x)');
+  assert.equal(plain?.trigger, 'maskedLinks');
+  assert.equal(plain?.alertOnly, true);
+  // Same owner: nothing.
+  assert.equal(await ruleOf('[youtube.com/watch](https://youtu.be/abc)'), null);
+});
+
+test('a lookalike target is caught as phishing before the masked check', async () => {
+  assert.equal(await ruleOf('[arduino.cc](https://dlscord.gift/x)'), 'spam:phishing');
+});
+
+test('protected domains never match the phishing list', async () => {
+  __setPhishingList(['arduino.cc']);
+  assert.equal(await ruleOf('see https://docs.arduino.cc/x'), null);
 });
 
 test('foreign invites are spam; home invites, vanity and allowed codes are not', async () => {

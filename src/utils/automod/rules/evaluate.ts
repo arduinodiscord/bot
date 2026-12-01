@@ -3,11 +3,13 @@ import { getBlockedDomains, getCompiledWords } from '../filters';
 import { countEmoji, countMentions, isExcessiveCaps, isZalgo, mentionsEveryone } from './content';
 import { recordForDuplicates } from './duplicates';
 import { findForeignInvite, type InviteContext } from './invites';
+import { isProtectedHost } from './domains';
 import {
   domainMatches,
   extractHosts,
   extractInvites,
   findMaskedLinkMismatch,
+  isOfficialHost,
   lookalikeReason,
 } from './links';
 import { matchWords } from './normalize';
@@ -50,6 +52,12 @@ export interface RuleHit {
   detail: string;
   /** Earlier copies to delete as well (duplicates). */
   extraMessageIds?: string[];
+  /**
+   * Only alert moderators: no delete, notice, DM, timeout or violation. For
+   * hits that are likely but not certain (a masked link between two ordinary
+   * sites, an invite Discord couldn't resolve right now).
+   */
+  alertOnly?: boolean;
 }
 
 /** Stored reason for a hit, e.g. "automod: spam (repeated message)". Never contains message text. */
@@ -72,20 +80,41 @@ export interface EvaluateOptions {
 const enabled = (rule: AutomodRuleId) => automodRulesConfig.rules[rule].enabled;
 const spamOn = (trigger: SpamTrigger) => enabled('spam') && automodRulesConfig.spamTriggers[trigger];
 
-/** Phishing / denylist checks for a set of hosts. */
+const isDenylisted = (host: string): string | null => {
+  if (isProtectedHost(host)) return null;
+  for (const domain of getBlockedDomains()) if (domainMatches(host, domain)) return domain;
+  return null;
+};
+
+/** Phishing / denylist checks for a set of hosts. Protected official domains never match a list. */
 export function checkHosts(hosts: string[]): RuleHit | null {
   if (spamOn('phishing'))
     for (const host of hosts) {
       const reason = lookalikeReason(host) ?? (isListedPhishing(host) ? 'on the phishing list' : null);
       if (reason) return { rule: 'spam', trigger: 'phishing', detail: `\`${host}\`: ${reason}` };
     }
-  if (spamOn('denylist')) {
-    const denied = getBlockedDomains();
-    for (const host of hosts)
-      for (const domain of denied)
-        if (domainMatches(host, domain)) return { rule: 'spam', trigger: 'denylist', detail: `\`${host}\` (listed: \`${domain}\`)` };
-  }
+  if (spamOn('denylist'))
+    for (const host of hosts) {
+      const domain = isDenylisted(host);
+      if (domain) return { rule: 'spam', trigger: 'denylist', detail: `\`${host}\` (listed: \`${domain}\`)` };
+    }
   return null;
+}
+
+/**
+ * Whether a masked link is the dangerous kind: it opens a lookalike, listed
+ * or denylisted site, or its text shows a lookalike or an official
+ * Discord/Steam address (the "[discord.com/gift](...)" bait). Anything else is
+ * a mismatch between two ordinary sites, which is usually innocent.
+ */
+export function isBaitMaskedLink(shown: string, target: string): boolean {
+  return Boolean(
+    lookalikeReason(target) ||
+      isListedPhishing(target) ||
+      isDenylisted(target) ||
+      lookalikeReason(shown) ||
+      isOfficialHost(shown)
+  );
 }
 
 /**
@@ -110,8 +139,15 @@ export async function evaluateMessage(content: string, options: EvaluateOptions 
   if (hostHit) return hostHit;
   if (spamOn('maskedLinks')) {
     const masked = findMaskedLinkMismatch(content);
-    if (masked)
-      return { rule: 'spam', trigger: 'maskedLinks', detail: `Shows \`${masked.shown}\` but opens \`${masked.target}\`` };
+    if (masked) {
+      const bait = isBaitMaskedLink(masked.shown, masked.target);
+      return {
+        rule: 'spam',
+        trigger: 'maskedLinks',
+        detail: `Shows \`${masked.shown}\` but opens \`${masked.target}\`${bait ? '' : ' (alert only: neither site is a known scam)'}`,
+        alertOnly: !bait,
+      };
+    }
   }
   if (spamOn('invites') && options.inviteContext) {
     const invites = extractInvites(content);

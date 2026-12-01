@@ -1,6 +1,7 @@
 import { container } from '@sapphire/framework';
 import type { Guild, GuildMember, Message } from 'discord.js';
 import { config, automodConfig, automodRulesConfig, type AutomodRuleId } from '../../config';
+import type { RuleAction } from '../../settings/registry';
 import { deleteIncidentMessages, isAutomodImmune, logModerationAction } from '../console';
 import { buildRuleAlertPayload, createRuleIncident, type RuleOutcome } from './alerts';
 import { hitReason, type RuleHit } from './evaluate';
@@ -109,7 +110,10 @@ async function postAlert(payload: ReturnType<typeof buildRuleAlertPayload>): Pro
 }
 
 export async function enforceHit(target: EnforceTarget, hit: RuleHit): Promise<RuleOutcome> {
-  const actions = automodRulesConfig.rules[hit.rule].actions;
+  // Alert-only hits (uncertain) never delete, notify, time out or count.
+  const actions: ReadonlySet<RuleAction> = hit.alertOnly
+    ? new Set<RuleAction>(['alert'])
+    : automodRulesConfig.rules[hit.rule].actions;
   const { guild, userId, member, message } = target;
   const reason = hitReason(hit);
   const botId = container.client.user?.id ?? 'automod';
