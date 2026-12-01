@@ -25,6 +25,17 @@ export const splitLines = (text: string): string[] => text.split(LINE_BREAKS);
 /** Text that must stay on one line (names, reasons in the header). */
 export const oneLine = (text: string): string => text.replace(LINE_BREAKS, ' ');
 
+/** The system entry recorded when the member edits a relayed DM. */
+export function editRecordText(sentAt: Date, before: string, after: string): string {
+  return [
+    `The user edited their message from ${formatTimestamp(sentAt)}.`,
+    'Before:',
+    before.trim() ? before : '(no text)',
+    'After:',
+    after.trim() ? after : '(no text)',
+  ].join('\n');
+}
+
 /** How one entry's author reads in the transcript. */
 function authorLabel(message: MessageRecord): string {
   if (message.direction === 'system') return '';

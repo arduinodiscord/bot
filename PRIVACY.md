@@ -48,7 +48,7 @@ Moderators can warn, time out, kick, ban, and unban members, and bulk-delete mes
 
 You can contact the server staff privately by sending the bot a direct message. The bot asks you to confirm first, then opens a ticket: a private thread that only staff can see. Your messages are relayed into it, and staff replies are sent back to you by the bot. Staff can reply under their own name or anonymously as "Arduino Staff Team". They can also write internal notes on a ticket, which you do not see.
 
-Because a ticket can be about a report, an appeal, or a problem that takes days to resolve, **the conversation is saved**: your messages, staff replies, internal notes, and the names and links of any attachments (the files themselves are re-posted in the staff thread, not saved by the bot). If you edit a message, the saved copy is updated. When the ticket closes, a transcript is also posted to a private staff channel inside Discord.
+Because a ticket can be about a report, an appeal, or a problem that takes days to resolve, **the conversation is saved**: your messages, staff replies, internal notes, and the names and links of any attachments (the files themselves are re-posted in the staff thread, not saved by the bot). If you edit a message, the original text and each edit are saved. When the ticket closes, a transcript is also posted to a private staff channel inside Discord.
 
 Staff can block a user from opening tickets, for example after abusive messages.
 

@@ -20,3 +20,49 @@ export function ticketRateLimit(
   const blocking = inWindow[inWindow.length - options.max];
   return { ok: false, retryAt: new Date(blocking + options.windowMs) };
 }
+
+/**
+ * In-memory sliding-window limiter: at most `max` hits per key within
+ * `windowMs`. For limits that may reset on restart (relayed edits, the
+ * global ticket-open rate). Stale keys are pruned as new hits come in.
+ */
+export class SlidingWindow {
+  private readonly hits = new Map<string, number[]>();
+
+  public constructor(
+    private readonly max: number,
+    private readonly windowMs: number
+  ) {}
+
+  private live(key: string, now: number): number[] {
+    const start = now - this.windowMs;
+    const times = (this.hits.get(key) ?? []).filter((t) => t > start);
+    if (times.length > 0) this.hits.set(key, times);
+    else this.hits.delete(key);
+    return times;
+  }
+
+  /** Whether another hit would be allowed now, without recording one. */
+  public allows(key: string, now = Date.now()): boolean {
+    return this.live(key, now).length < this.max;
+  }
+
+  /** Record a hit, even past the limit. */
+  public record(key: string, now = Date.now()): void {
+    if (this.hits.size > 1000) for (const k of [...this.hits.keys()]) this.live(k, now);
+    const times = this.live(key, now);
+    times.push(now);
+    this.hits.set(key, times);
+  }
+
+  /** Record a hit if allowed; returns whether it was. */
+  public take(key: string, now = Date.now()): boolean {
+    if (!this.allows(key, now)) return false;
+    this.record(key, now);
+    return true;
+  }
+
+  public get size(): number {
+    return this.hits.size;
+  }
+}

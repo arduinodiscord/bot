@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   countByDirection,
+  editRecordText,
   formatTimestamp,
   formatTranscript,
   formatTranscriptEntry,
@@ -99,6 +100,13 @@ test('counts and file name', () => {
     { user: 2, staff: 1, note: 1, system: 0 }
   );
   assert.equal(transcriptFileName(ticket), 'modmail-111-0b9f1c2e.txt');
+});
+
+test('an edit keeps the text before and after, and reads as one indented entry', () => {
+  const text = editRecordText(new Date('2026-11-25T01:00:00Z'), 'original', '');
+  assert.equal(text, 'The user edited their message from 2026-11-25 01:00:00 UTC.\nBefore:\noriginal\nAfter:\n(no text)');
+  const entry = formatTranscriptEntry(msg({ direction: 'system', content: text }));
+  assert.match(entry, /SYSTEM:\n {4}The user edited .*\n {4}Before:\n {4}original\n {4}After:\n {4}\(no text\)$/);
 });
 
 test('every kind of line break is indented, so a DM cannot forge a transcript line', () => {

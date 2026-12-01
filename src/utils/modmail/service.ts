@@ -38,11 +38,11 @@ import {
 import { modmailHooks } from './hooks';
 import { KeyedLock } from './keyedLock';
 import { PendingOpens } from './pending';
-import { ticketRateLimit } from './rateLimit';
+import { SlidingWindow, ticketRateLimit } from './rateLimit';
 import type { RenderedTagSnippet } from './snippets';
 import { closeIsDue, scheduleClose, userMessageCancelsClose } from './state';
 import * as store from './store';
-import { countByDirection, formatTranscript, transcriptFileName } from './transcript';
+import { countByDirection, editRecordText, formatTranscript, transcriptFileName } from './transcript';
 import type {
   IncomingUserMessage,
   MessageRecord,
@@ -419,23 +419,58 @@ export async function relayUserMessage(
   return { ok: true, record };
 }
 
-/** A member edited a relayed DM: update the transcript and note it in the thread. */
+/** Relayed edits per member per minute; more are dropped (an edit loop could flood the thread). */
+const EDIT_LIMIT = 5;
+const EDIT_WINDOW_MS = 60_000;
+const editLimiter = new SlidingWindow(EDIT_LIMIT, EDIT_WINDOW_MS);
+/** Members whose dropped edits were already logged this window (one log line each). */
+const editDropLogged = new Set<string>();
+
+/**
+ * A member edited a relayed DM. The entry shows the latest text and a
+ * system entry keeps the text before the edit, so the transcript has the
+ * original and every edit. Edits from blocked members aren't relayed.
+ */
 export async function relayUserEdit(
   client: Client,
+  authorId: string,
   discordMessageId: string,
   newContent: string,
   editedAt = new Date()
 ): Promise<boolean> {
   const prisma = requireDb();
   const entry = await store.findUserMessageByDiscordId(prisma, discordMessageId);
-  if (!entry || entry.ticket.status !== 'open' || entry.content === newContent) return false;
+  if (!entry || entry.authorId !== authorId || entry.ticket.status !== 'open' || entry.content === newContent)
+    return false;
+  if (await activeBlock(authorId)) return false;
+  if (!editLimiter.take(authorId)) {
+    if (!editDropLogged.has(authorId)) {
+      editDropLogged.add(authorId);
+      log().warn(`Modmail: dropping DM edits from ${authorId} (more than ${EDIT_LIMIT} a minute).`);
+    }
+    return false;
+  }
+  editDropLogged.delete(authorId);
+
   await store.updateMessageContent(prisma, entry.id, newContent, editedAt);
   const thread = await fetchTicketThread(client, entry.ticket);
-  if (thread && thread !== 'missing')
-    await sendToThread(
-      thread,
-      userEditThreadEmbed({ authorName: entry.authorName ?? entry.authorId, before: entry.content, after: newContent })
-    );
+  const threadMessageId =
+    thread && thread !== 'missing'
+      ? await sendToThread(
+          thread,
+          userEditThreadEmbed({ authorName: entry.authorName ?? entry.authorId, before: entry.content, after: newContent })
+        )
+      : null;
+  const record = await store.addMessage(prisma, {
+    ticketId: entry.ticketId,
+    direction: 'system',
+    authorId,
+    authorName: 'system',
+    content: editRecordText(entry.createdAt, entry.content, newContent),
+    threadMessageId,
+    createdAt: editedAt,
+  });
+  void modmailHooks.emit('message', { ticket: entry.ticket, message: record });
   return true;
 }
 

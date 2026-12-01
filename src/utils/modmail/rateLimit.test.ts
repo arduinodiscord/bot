@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ticketRateLimit } from './rateLimit';
+import { SlidingWindow, ticketRateLimit } from './rateLimit';
 
 const H = 60 * 60 * 1000;
 const opts = { max: 3, windowMs: 24 * H };
@@ -35,4 +35,25 @@ test('with more tickets than the limit, the retry time frees exactly one slot', 
 test('max 0 means unlimited', () => {
   const times = Array.from({ length: 50 }, () => new Date(0));
   assert.deepEqual(ticketRateLimit(times, 1, { max: 0, windowMs: H }), { ok: true });
+});
+
+test('sliding window allows max hits per window and frees up as they age out', () => {
+  const w = new SlidingWindow(2, 1000);
+  assert.equal(w.take('a', 0), true);
+  assert.equal(w.take('a', 100), true);
+  assert.equal(w.take('a', 200), false);
+  assert.equal(w.take('b', 200), true, 'keys are independent');
+  assert.equal(w.allows('a', 999), false);
+  assert.equal(w.take('a', 1000), true);
+  assert.equal(w.take('a', 1050), false);
+});
+
+test('sliding window: record counts past the limit, allows() does not record, stale keys go', () => {
+  const w = new SlidingWindow(1, 1000);
+  w.record('a', 0);
+  w.record('a', 10);
+  assert.equal(w.allows('a', 500), false);
+  assert.equal(w.allows('a', 1005), false, 'the second hit still counts');
+  assert.equal(w.allows('a', 1010), true);
+  assert.equal(w.size, 0);
 });
