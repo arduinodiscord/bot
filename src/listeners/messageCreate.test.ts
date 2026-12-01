@@ -653,3 +653,11 @@ test('K1: "Not spam" on a wrongly confirmed scam image unlearns the words its co
   assert.match(i.edits.at(-1)!, /Unlearned \d+ scam word/);
   assert.ok(!listLearnedKeywords().some((k) => k.keyword === 'zzbonus'));
 });
+
+test('G5: raiders posting at the same moment still share one alert', async () => {
+  const raiders = Array.from({ length: 8 }, (_, i) => addNewMember(`sim${i}`));
+  await Promise.all(raiders.map((r, i) => post(r, { images: [raidA, raidB], channelId: `c${i}` })));
+  await __flushRaidAlerts();
+  assert.equal(imageAlerts().length, 1);
+  assert.match(fieldNames(imageAlerts()[0]), /Accounts \(8\)/);
+});

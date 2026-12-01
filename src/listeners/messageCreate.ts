@@ -42,7 +42,7 @@ import {
   MAX_DELETE_PER_INCIDENT,
   countAlreadyDeleted,
 } from '../utils/automod/console';
-import { mergeIntoRaidAlert, openRaidAlert, type EditableAlert } from '../utils/automod/raidAlerts';
+import { mergeIntoRaidAlert, reserveRaidAlert, type EditableAlert } from '../utils/automod/raidAlerts';
 
 /** Severity order, so a more severe detection can break through the alert cooldown. */
 const TIER_RANK: Record<Tier, number> = { none: 0, low: 1, medium: 2, high: 3, critical: 4 };
@@ -353,9 +353,11 @@ export class MessageCreateListener extends Listener {
     }
     markAlerted(message.author.id, now, rank);
 
+    // Reserved before sending, so raiders arriving meanwhile join this alert.
+    const group = reserveRaidAlert({ incident, autoAction, evidence: evidenceRef, now });
     const sent = await this.postAlert(message, incident, autoAction, evidenceRef);
-    if (sent)
-      openRaidAlert({ incident, message: sent.message, member: sent.member, autoAction, evidence: evidenceRef, now });
+    if (sent) await group.attach(sent.message, sent.member);
+    else group.cancel();
   }
 
   /**

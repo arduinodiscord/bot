@@ -34,7 +34,10 @@ const EVIDENCE_REF = 'attachment://evidence.png';
 interface RaidAlert {
   /** Incident id on the alert's buttons (the merged incident's id). */
   id: string;
-  message: EditableAlert;
+  /** Null while the alert is still being posted. */
+  message: EditableAlert | null;
+  /** Merged while still being posted: edit as soon as it is. */
+  dirty: boolean;
   postedAt: number;
   contentIds: Set<string>;
   hashes: Set<string>;
@@ -100,28 +103,39 @@ const sharesImage = (alert: RaidAlert, contentIds: string[], hashes: string[]): 
   contentIds.some((id) => alert.contentIds.has(id)) ||
   hashes.some((h) => [...alert.hashes].some((k) => hammingDistance(h, k) <= automodConfig.phashThreshold));
 
+/** Handle on a reserved alert: attach the posted message, or give up. */
+export interface RaidAlertReservation {
+  /** The alert was posted: start editing it (catching up on merges so far). */
+  attach(message: EditableAlert, member: GuildMember | null): Promise<void>;
+  /** Posting failed: stop grouping into it. */
+  cancel(): void;
+}
+
+const NO_RESERVATION: RaidAlertReservation = { attach: async () => {}, cancel: () => {} };
+
 /**
- * Start tracking a freshly posted image alert so later raiders can join it.
- * Text alerts and alerts with no image fingerprint are not grouped.
+ * Reserve a group for an image alert about to be posted, BEFORE the (slow)
+ * send, so raiders arriving while it is being posted join it instead of each
+ * posting their own. Text alerts and alerts with no image fingerprint are not
+ * grouped.
  */
-export function openRaidAlert(opts: {
+export function reserveRaidAlert(opts: {
   incident: Incident;
-  message: EditableAlert;
-  member: GuildMember | null;
   autoAction: AutoActionResult | null;
   evidence?: { image?: Buffer; previewUrl?: string };
   now?: number;
-}): void {
+}): RaidAlertReservation {
   const { incident } = opts;
-  if (incident.contentIds.length === 0 && incident.hashes.length === 0) return;
+  if (incident.contentIds.length === 0 && incident.hashes.length === 0) return NO_RESERVATION;
   const now = opts.now ?? Date.now();
   const alert: RaidAlert = {
     id: incident.id,
-    message: opts.message,
+    message: null,
+    dirty: false,
     postedAt: now,
     contentIds: new Set(incident.contentIds),
     hashes: new Set(incident.hashes),
-    member: opts.member,
+    member: null,
     // The uploaded evidence copy outlives the deleted message; edits keep
     // pointing at it.
     previewUrl: opts.evidence?.image ? EVIDENCE_REF : opts.evidence?.previewUrl,
@@ -139,6 +153,22 @@ export function openRaidAlert(opts: {
   };
   recordAuto(alert, incident, opts.autoAction);
   alerts.set(alert.id, alert);
+  return {
+    attach: async (message, member) => {
+      alert.message = message;
+      alert.member = member;
+      if (!alert.dirty || alert.closed) return;
+      alert.dirty = false;
+      await requestEdit(alert, Date.now());
+    },
+    cancel: () => {
+      closeRaidAlert(alert.id);
+      if (alert.dirty)
+        container.logger.warn(
+          `Automod: raid alert ${alert.id} could not be posted; incidents merged into it are only in the log.`
+        );
+    },
+  };
 }
 
 /**
@@ -235,6 +265,10 @@ async function editAlert(alert: RaidAlert): Promise<void> {
   // A moderator acted meanwhile: their resolution must not be overwritten.
   const incident = getIncident(alert.id);
   if (alert.closed || !incident) return;
+  if (!alert.message) {
+    alert.dirty = true;
+    return;
+  }
   const image = alert.pendingImage;
   const payload = buildAlertPayload(incident, alert.member, totals(alert), {
     image,
