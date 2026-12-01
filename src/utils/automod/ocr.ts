@@ -129,6 +129,16 @@ export async function ocrMessage(
   return texts.filter(Boolean).join('\n');
 }
 
+/**
+ * OCR a single attachment through the shared worker, queue and timeouts (the
+ * help-post screenshot tip uses this). Not cached. '' when OCR is switched
+ * off, the queue is full, or anything fails.
+ */
+export async function ocrAttachmentText(a: Attachment): Promise<string> {
+  if (!automodConfig.ocrEnabled) return '';
+  return ocrAttachment(a, null);
+}
+
 /** Jobs in flight per content id: N raiders posting one image share one OCR run. */
 const inflight = new Map<string, Promise<string>>();
 
