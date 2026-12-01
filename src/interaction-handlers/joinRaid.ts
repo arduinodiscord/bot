@@ -1,3 +1,4 @@
+import { requireLevel } from '../utils/interactionRoles';
 import { isModerator } from '../utils/roles';
 import {
   InteractionHandler,
@@ -72,9 +73,9 @@ export class JoinRaidHandler extends InteractionHandler {
     if (!interaction.guild || interaction.guildId !== config.serverId || interaction.channelId !== config.modLogChannelId)
       return ephemeral('These buttons only work in the mod log channel.');
 
-    const required = REQUIRED_PERMISSION[parsed.action];
-    if (!interaction.memberPermissions?.has([PermissionFlagsBits.ManageMessages, required.flag]))
-      return ephemeral(`You need the ${required.name} and Manage Messages permissions to use this button.`);
+    // Raid actions (verification level, kicks) are moderator work (role based).
+    const refusal = requireLevel(interaction, 'moderator');
+    if (refusal) return ephemeral(refusal);
 
     const wave = joinRaidTracker.getWave(parsed.waveId);
     if (parsed.action === 'restore') return this.restore(interaction, wave, ephemeral);

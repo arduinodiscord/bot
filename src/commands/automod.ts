@@ -1,3 +1,4 @@
+import { requireLevel } from '../utils/interactionRoles';
 import { ApplicationCommandRegistry, Command } from '@sapphire/framework';
 import {
   AttachmentBuilder,
@@ -64,7 +65,7 @@ export class AutomodCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .setContexts(InteractionContextType.Guild)
         .addSubcommandGroup((group) =>
           group
@@ -106,8 +107,9 @@ export class AutomodCommand extends Command {
     // `keywords` and `guide` (image automod) have their own permission check.
     const image = runImageAutomodCommand(interaction);
     if (image) return image;
-    if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild))
-      return interaction.reply({ content: 'You need the Manage Server permission to use this.', flags: MessageFlags.Ephemeral });
+    // Configuring the automod is for community managers (role based).
+    const refusal = requireLevel(interaction, 'manager');
+    if (refusal) return interaction.reply({ content: refusal, flags: MessageFlags.Ephemeral });
 
     const group = interaction.options.getSubcommandGroup(false);
     const sub = interaction.options.getSubcommand(true);

@@ -205,22 +205,29 @@ export const SETTINGS = {
   }),
 
   // --- Roles -----------------------------------------------------------------
-  // One place to say who is who; every feature reads these.
+  // The server's hierarchy, lowest first; each level includes those below it.
+  // See src/utils/roles.ts for what each level may do.
+  'roles.trustedRoleIds': snowflakes({
+    description: 'Trusted roles. No tag or code suggestions; can use "Request more info". Not self-assignable roles.',
+  }),
+  'roles.knowledgeableRoleIds': snowflakes({
+    description: 'Knowledgeable roles. Same as Trusted for now.',
+  }),
   'roles.helperRoleIds': snowflakes({
     description:
-      'Helper roles (e.g. Helper, Trusted). They skip the text rules (except phishing and denylisted links) and the flooding and cross-channel checks; their images are still checked. They never get tag suggestions and can use Request more info. Never add a self-assignable role.',
-    // The old automod-immune list usually held helper/Trusted roles: import it
-    // as helpers. Moderator status (modmail access, full immunity) is granted
-    // on purpose, not by an old env var.
+      'Helper roles. Message management (/purge, deleting flagged messages, /solved anywhere), no cooldowns, exempt from the text spam checks except dangerous links (images are still checked). Empty: Manage Messages counts as helper.',
+    // The old suggestion/request-info/automod-immune lists usually held
+    // helper and Trusted roles: import them here and review afterwards.
     env: ['SUGGEST_IMMUNE_ROLE_IDS', 'REQUEST_INFO_ROLE_IDS', 'AUTOMOD_IMMUNE_ROLE_IDS'],
   }),
   'roles.moderatorRoleIds': snowflakes({
     description:
-      'Moderator roles. Fully exempt from automod, and can use modmail. Members with Manage Messages always count as moderators; members with Timeout Members can always use modmail.',
+      'Moderator roles. Warn, time out, kick, ban, mod notes, alert actions, modmail; fully exempt from automod. Empty: Ban Members counts as moderator.',
     env: 'MODMAIL_STAFF_ROLE_IDS',
   }),
   'roles.managerRoleIds': snowflakes({
-    description: 'Community manager roles. They can change bot settings with /settings. Members with Manage Server always can.',
+    description:
+      'Community manager roles. Change bot settings (/settings), configure /automod, use /say. The server owner and Administrator always count. Empty: Manage Server counts as manager.',
   }),
 
   // --- Log channels ---------------------------------------------------------

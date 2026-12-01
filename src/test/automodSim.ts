@@ -58,6 +58,8 @@ export interface FakeMember {
 }
 
 export interface MemberOptions {
+  /** Manage Messages only: a helper (still image-checked). */
+  helper?: boolean;
   /** Days since joining the server (default 400: an established member). */
   joinedDaysAgo?: number;
   staff?: boolean;
@@ -77,7 +79,12 @@ export function addMember(id: string, opts: MemberOptions = {}): FakeMember {
     moderatable: opts.moderatable ?? true,
     bannable: opts.bannable ?? true,
     permissions: {
-      has: (flag: bigint) => Boolean(opts.staff) && flag === PermissionFlagsBits.ManageMessages,
+      // staff = a moderator (with no roles configured, Ban Members stands in
+      // for the moderator role); helper = Manage Messages only.
+      has: (flag: bigint) =>
+        (Boolean(opts.staff) &&
+          (flag === PermissionFlagsBits.ManageMessages || flag === PermissionFlagsBits.BanMembers)) ||
+        (Boolean(opts.helper) && flag === PermissionFlagsBits.ManageMessages),
     },
     roles: { cache: { has: () => false }, highest: { position: opts.rolePosition ?? 1 } },
     displayAvatarURL: () => `https://cdn.discordapp.com/embed/avatars/0.png`,
@@ -451,6 +458,9 @@ export function makeButtonInteraction(
     guildId: SIM_GUILD_ID,
     channelId: SIM_MOD_LOG_ID,
     user: { id: modId, tag: `${modId}#0` },
+    // A raw API member: access is role based, and with no roles configured
+    // the Discord permissions above stand in for the levels.
+    member: { roles: [] as string[] },
     deferred: false,
     replied: false,
     replies: [] as string[],

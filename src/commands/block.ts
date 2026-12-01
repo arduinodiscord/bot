@@ -19,7 +19,7 @@ export class BlockCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .setContexts(InteractionContextType.Guild)
         .addUserOption((option) =>
           option.setName('user').setDescription('User to block from modmail').setRequired(true)

@@ -14,7 +14,7 @@ import {
   needsStarterLookup,
 } from '../utils/solveThread';
 import { config } from '../utils/config';
-import { isModeratorInteraction } from '../utils/interactionRoles';
+import { isHelperInteraction } from '../utils/interactionRoles';
 
 export class SolvedCommand extends Command {
   public constructor(context: Command.Context, options: Command.Options) {
@@ -51,7 +51,8 @@ export class SolvedCommand extends Command {
         flags: MessageFlags.Ephemeral,
       });
 
-    const isStaff = isModeratorInteraction(interaction);
+    // Helpers and up may mark any thread solved.
+    const isStaff = isHelperInteraction(interaction);
     const outside = helpChannelProblem(channel.parentId, isStaff, config.helpChannelIds);
     if (outside)
       return interaction.reply({ content: outside, flags: MessageFlags.Ephemeral });

@@ -72,7 +72,7 @@ export function runImageAutomodCommand(interaction: ChatInputCommandInteraction)
   if (group !== 'keywords' && !isGuide) return null;
   if (!isManagerInteraction(interaction))
     return interaction.reply({
-      content: 'You need the Manage Server permission or a manager role to use this.',
+      content: 'Only community managers can use this.',
       flags: MessageFlags.Ephemeral,
     });
   return isGuide ? postGuide(interaction) : keywords(interaction, sub ?? '');

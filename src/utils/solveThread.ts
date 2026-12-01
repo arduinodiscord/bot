@@ -11,7 +11,7 @@ type SolvableThread = Pick<ThreadChannel, 'name' | 'ownerId'>;
 
 /**
  * Whether `userId` may mark `thread` solved: the asker always can, and so can
- * staff (Manage Messages). Already-solved threads are rejected. `askerIds`
+ * helpers and up. Already-solved threads are rejected. `askerIds`
  * defaults to the thread owner; pass the starter message author too for
  * text-channel threads (see {@link needsStarterLookup}).
  */

@@ -1,3 +1,4 @@
+import { requireLevel } from '../utils/interactionRoles';
 import { ApplicationCommandRegistry, Command } from '@sapphire/framework';
 import {
   ChannelType,
@@ -25,7 +26,7 @@ export class SayCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .setContexts(InteractionContextType.Guild)
         .addChannelOption((option) =>
           option
@@ -65,12 +66,9 @@ export class SayCommand extends Command {
   public override async chatInputRun(
     interaction: Command.ChatInputCommandInteraction
   ) {
-    // Belt-and-braces: the command is also gated by default member permissions.
-    if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild))
-      return interaction.reply({
-        content: 'You need the Manage Server permission to use this.',
-        flags: MessageFlags.Ephemeral,
-      });
+    // Community managers only (role based).
+    const refusal = requireLevel(interaction, 'manager');
+    if (refusal) return interaction.reply({ content: refusal, flags: MessageFlags.Ephemeral });
 
     const picked = interaction.options.getChannel('channel', true);
     const channel = await interaction.client.channels

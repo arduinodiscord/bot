@@ -2,6 +2,7 @@ import { ApplicationCommandRegistry, Command } from '@sapphire/framework';
 import {
   InteractionContextType,
   MessageFlags,
+  PermissionFlagsBits,
   type AutocompleteInteraction,
   type ChatInputCommandInteraction,
 } from 'discord.js';
@@ -40,7 +41,7 @@ const RESTART_NOTE = 'This only takes effect after the bot restarts.';
  *
  * Visible to everyone (no default member permission) so holders of a role in
  * roles.managerRoleIds see it without extra Integrations setup; the runtime
- * check (Manage Server or a manager role) is what gates it.
+ * check (manager level, src/utils/roles.ts) is what gates it.
  */
 export class SettingsCommand extends Command {
   public constructor(context: Command.LoaderContext, options: Command.Options) {
@@ -57,6 +58,8 @@ export class SettingsCommand extends Command {
         .setName(this.name)
         .setDescription(this.description)
         .setContexts(InteractionContextType.Guild)
+          // Shown to staff (Manage Messages); the manager level is checked at run time.
+          .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .addSubcommand((sub) =>
           sub
             .setName('view')

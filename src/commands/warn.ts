@@ -52,7 +52,7 @@ export class WarnCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .setContexts(InteractionContextType.Guild)
         .addUserOption((option) =>
           option.setName('user').setDescription('Member to warn').setRequired(true)

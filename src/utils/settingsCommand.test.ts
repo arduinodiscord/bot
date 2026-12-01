@@ -26,9 +26,12 @@ const GUILD = '420594746990526466';
 const MANAGER_ROLE = '300000000000000001';
 const perms = (...flags: bigint[]) => ({ has: (f: bigint) => flags.includes(f) });
 
-test('only Manage Server or a manager role may use /settings', () => {
+test('only managers (by role) may use /settings', () => {
   setSettingsForTests({ 'roles.managerRoleIds': [MANAGER_ROLE] });
-  assert.ok(canUseSettings(factsOfRaw(perms(PermissionFlagsBits.ManageGuild), [])));
+  // Role based: once manager roles are set, Manage Server alone is not enough.
+  assert.ok(!canUseSettings(factsOfRaw(perms(PermissionFlagsBits.ManageGuild), [])));
+  assert.ok(canUseSettings(factsOfRaw(perms(PermissionFlagsBits.Administrator), [])));
+  assert.ok(canUseSettings(factsOfRaw(perms(), [], true)), 'the server owner');
   assert.ok(canUseSettings(factsOfRaw(perms(), [MANAGER_ROLE])));
   assert.ok(!canUseSettings(factsOfRaw(perms(PermissionFlagsBits.ManageMessages), ['1'])));
   assert.ok(!canUseSettings(factsOfRaw(null, [])));

@@ -1,3 +1,4 @@
+import { requireLevel } from '../utils/interactionRoles';
 import { alertTargetProblem } from '../utils/moderation/hierarchy';
 import { InteractionHandler, InteractionHandlerTypes, container } from '@sapphire/framework';
 import {
@@ -58,11 +59,9 @@ export class AutomodRuleModerationHandler extends InteractionHandler {
       return interaction.reply({ content: 'These buttons only work in the mod log channel.', flags: MessageFlags.Ephemeral });
     const required = REQUIRED[parsed.action];
     if (!required) return interaction.reply({ content: 'Unknown action.', flags: MessageFlags.Ephemeral });
-    if (!interaction.memberPermissions?.has([PermissionFlagsBits.ManageMessages, required.flag]))
-      return interaction.reply({
-        content: `You need the ${required.name} and Manage Messages permissions to use this button.`,
-        flags: MessageFlags.Ephemeral,
-      });
+    // Every rule-alert button acts on an account: moderators only (role based).
+    const refusal = requireLevel(interaction, 'moderator');
+    if (refusal) return interaction.reply({ content: refusal, flags: MessageFlags.Ephemeral });
 
     const expired =
       'This alert was already handled, or it expired (older than 24 hours, or the bot restarted). Act by hand if needed.';

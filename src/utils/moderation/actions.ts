@@ -1,6 +1,8 @@
+import { requireLevel } from '../interactionRoles';
 import { container } from '@sapphire/framework';
 import {
   MessageFlags,
+  PermissionFlagsBits,
   type ChatInputCommandInteraction,
   type Client,
   type GuildMember,
@@ -31,9 +33,10 @@ export function respond(
 }
 
 /**
- * Runtime permission check (commands are also gated by default member
- * permissions, which server admins can override). Checks the moderator and
- * the bot. Returns a refusal message or null.
+ * Runtime access check. Who may act is role based (src/utils/roles.ts):
+ * message management (Manage Messages actions) needs helper, every member
+ * action needs moderator. The bot itself still needs the Discord permission
+ * `flag` to carry it out. Returns a refusal message or null.
  */
 export function missingPermission(
   interaction: ChatInputCommandInteraction,
@@ -41,8 +44,8 @@ export function missingPermission(
   name: string,
   botNeedsIt = true
 ): string | null {
-  if (!interaction.memberPermissions?.has(flag))
-    return `You need the ${name} permission to use this.`;
+  const refusal = requireLevel(interaction, flag === PermissionFlagsBits.ManageMessages ? 'helper' : 'moderator');
+  if (refusal) return refusal;
   if (botNeedsIt && !interaction.appPermissions.has(flag))
     return `I need the ${name} permission to do that.`;
   return null;

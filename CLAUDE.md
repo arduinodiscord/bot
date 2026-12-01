@@ -74,6 +74,10 @@ The whole pipeline is triggered in `src/listeners/messageCreate.ts`. The three d
 
 **Help-channel workflow:** Configured via `HELP_CHANNEL_IDS` (forum or text channels). New help threads get a "Mark Solved" button (`src/listeners/threadCreate.ts`), auto-needinfo if thin (`src/utils/helpPosts.ts`), and are tracked by the stale-post sweep (`src/utils/staleHelpSweep.ts`). The `/solved` command and `solvedButton` interaction handler prefix the thread title with a checkmark and archive it (no forum tags are applied).
 
+## Access levels
+
+Role based, in `src/utils/roles.ts` (`levelOf`, `isHelper`/`isModerator`/...; interactions via `src/utils/interactionRoles.ts` `requireLevel`). Levels: trusted < knowledgeable < helper < moderator < manager (`roles.*RoleIds`). Helpers manage messages; moderators act on members and run modmail; managers configure the bot. Owner/Administrator = manager; an unset level falls back to a Discord permission (Manage Messages / Ban Members / Manage Server). Never gate a staff feature on a raw Discord permission: use a level.
+
 ## Helper-assist suite
 
 - Keyword → tag auto-suggest (`src/listeners/tagSuggest.ts`, triggers co-located as `suggest` in `tags.ts`), unformatted-code nudge, opt-in "just ask" nudge; staff and `SUGGEST_IMMUNE_ROLE_IDS` holders exempt, per-user cooldown, `SUGGEST_IGNORE_CHANNEL_IDS`.

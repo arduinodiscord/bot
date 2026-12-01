@@ -448,7 +448,14 @@ test('S4: a moderator without Ban Members cannot ban through the buttons', async
   const helper = makeButtonInteraction('confirmscam', id, 'helper', [PermissionFlagsBits.ManageMessages]);
   await handler.run(helper as unknown as ButtonInteraction, { action: 'confirmscam', incidentId: id });
   assert.equal(world.bans.length, 0);
-  assert.match(helper.replies[0], /Ban Members/);
+  assert.match(helper.replies[0], /Only moderators/);
+});
+
+test('S4b: a helper (Manage Messages, no moderator role) posting raid images is still checked', async () => {
+  // A hijacked helper account is part of the raid pattern.
+  await post(addMember('h1', { helper: true }), { images: [raidA, raidB], channelId: 'c1' });
+  await post(addMember('h2', { helper: true }), { images: [raidA, raidB], channelId: 'c2' });
+  assert.equal(imageAlerts().length, 1);
 });
 
 test('S5: a tutorial link, or a URL in a diagram, is not scam evidence', async () => {

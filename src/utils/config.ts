@@ -82,7 +82,15 @@ export const config = {
   get suggestIgnoreChannelIds() {
     return getSetting('suggest.ignoreChannelIds');
   },
-  /** Helper roles: exempt from text spam checks, no suggestions, may "Request more info". */
+  /** Trusted roles (lowest staff-adjacent level). See src/utils/roles.ts. */
+  get trustedRoleIds() {
+    return getSetting('roles.trustedRoleIds');
+  },
+  /** Knowledgeable roles. See src/utils/roles.ts. */
+  get knowledgeableRoleIds() {
+    return getSetting('roles.knowledgeableRoleIds');
+  },
+  /** Helper roles. See src/utils/roles.ts. */
   get helperRoleIds() {
     return getSetting('roles.helperRoleIds');
   },

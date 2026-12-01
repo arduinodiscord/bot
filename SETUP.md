@@ -275,14 +275,26 @@ or admin permissions.
 
 ### Roles
 
-| Setting | Who to list | What it grants |
-|---|---|---|
-| `roles.helperRoleIds` | Helper, Trusted, ... (not self-assignable roles) | Exempt from the text spam checks (their images are still checked), never shown tag suggestions, can use **Request more info**. |
-| `roles.moderatorRoleIds` | Moderators | Fully exempt from automod; modmail staff. Anyone with Manage Messages already counts as a moderator. |
-| `roles.managerRoleIds` | Community managers | Can use `/settings`. Anyone with Manage Server already can. |
+Access is role based. The levels, lowest first; each includes the ones below it:
 
-Moderation commands (`/warn`, `/ban`, ...) are gated by Discord permissions,
-not by these roles.
+| Setting | Level | What it grants |
+|---|---|---|
+| `roles.trustedRoleIds` | Trusted | No tag/code suggestions; **Request more info**. |
+| `roles.knowledgeableRoleIds` | Knowledgeable | Same as Trusted for now. |
+| `roles.helperRoleIds` | Helper | Message management: `/purge`, the alert **Delete messages** button, `/solved` on any post, no cooldowns. Exempt from the text spam checks except dangerous links; images are still checked. |
+| `roles.moderatorRoleIds` | Moderator | Member actions: `/warn`, `/timeout`, `/kick`, `/ban`, `/unban`, `/reason`, alert and raid buttons, modmail. Fully exempt from automod. |
+| `roles.managerRoleIds` | Manager | `/settings`, `/automod` configuration, `/say`. |
+
+- The server owner and Administrator always count as managers.
+- Until a level's roles are set, a Discord permission stands in for it:
+  Manage Messages = helper, Ban Members = moderator, Manage Server = manager.
+  Set the roles before launch so access follows them.
+- Don't list self-assignable roles.
+- Staff commands are visible to members with Manage Messages (helpers and up)
+  by default; the bot checks the level when they're used. To hide a command
+  from helpers, use Server Settings > Integrations.
+- The bot itself still needs the Discord permissions to carry actions out
+  (Ban Members to ban, and so on).
 
 ### The CLI
 

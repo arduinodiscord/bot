@@ -1,3 +1,4 @@
+import { isManager } from '../utils/roles';
 import { ApplicationCommandRegistry, Command } from '@sapphire/framework';
 import {
   EmbedBuilder,
@@ -46,7 +47,7 @@ export class ReasonCommand extends Command {
       builder
         .setName(this.name)
         .setDescription(this.description)
-        .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
         .setContexts(InteractionContextType.Guild)
         .addStringOption((option) =>
           option
@@ -100,8 +101,8 @@ export class ReasonCommand extends Command {
         issuerId: row.moderatorId,
         botId: interaction.client.user.id,
         ownerId: guild.ownerId,
-        // The real permission, not the manager role: like /settings' privilege keys.
-        editorManagesServer: editor.permissions.has(PermissionFlagsBits.ManageGuild),
+        // Community managers outrank every moderator (role based).
+        editorManagesServer: isManager(editor),
         editorTop: editor.roles.highest.position,
         issuerTop: issuer.member ? issuer.member.roles.highest.position : null,
       });

@@ -1,5 +1,5 @@
-import { PermissionFlagsBits, type Interaction } from 'discord.js';
-import { config } from '../config';
+import { isModeratorInteraction } from '../interactionRoles';
+import type { Interaction } from 'discord.js';
 
 /** Everything the staff decision needs, as plain data (unit-testable). */
 export interface StaffCheckInput {
@@ -64,12 +64,6 @@ export const NOT_STAFF_MESSAGE = 'Only staff can use modmail.';
 /** Run the staff decision against a live interaction in the server. */
 export function interactionIsStaff(interaction: Interaction): boolean {
   if (!interaction.inCachedGuild()) return false;
-  return isModmailStaff({
-    hasModerateMembers:
-      interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers) ?? false,
-    hasManageMessages:
-      interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages) ?? false,
-    roleIds: [...interaction.member.roles.cache.keys()],
-    staffRoleIds: config.moderatorRoleIds,
-  });
+  // Modmail is moderator work (role based, src/utils/roles.ts).
+  return isModeratorInteraction(interaction);
 }

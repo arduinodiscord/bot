@@ -386,8 +386,7 @@ export async function timeoutMember(
 }
 
 /**
- * Whether a member is exempt from automod enforcement: staff (Manage Messages)
- * or any configured immune role.
+ * Whether a member is exempt from automod enforcement: moderators and up (by role).
  */
 export function isAutomodImmune(member: GuildMember): boolean {
   return isModerator(member);

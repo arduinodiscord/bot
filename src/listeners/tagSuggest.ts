@@ -1,5 +1,5 @@
 import { Events, Listener } from '@sapphire/framework';
-import { isHelper } from '../utils/roles';
+import { isTrusted } from '../utils/roles';
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -104,8 +104,8 @@ export class TagSuggestListener extends Listener {
     if (message.guildId !== config.serverId) return;
     if (message.content.length < 10) return;
 
-    // Helpers and moderators don't need suggestions.
-    if (message.member && isHelper(message.member)) return;
+    // Trusted members and up don't need suggestions.
+    if (message.member && isTrusted(message.member)) return;
 
     // Respect the ignore-channel list. Check both the message's channel and,
     // for threads, the parent channel so an entire forum can be suppressed.

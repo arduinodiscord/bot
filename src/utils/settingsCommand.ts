@@ -27,10 +27,10 @@ const COLOR = 0xdc5b05;
 
 // --- Permissions ---------------------------------------------------------------
 
-/** Managers (Manage Server, or a role in roles.managerRoleIds) may use /settings. */
+/** Community managers (by role, see src/utils/roles.ts) may use /settings. */
 export const canUseSettings = (facts: MemberFacts): boolean => isManagerFacts(facts);
 
-export const NOT_A_MANAGER = 'Only community managers can use this (Manage Server or a manager role).';
+export const NOT_A_MANAGER = 'Only community managers can use this.';
 
 /** Why this member may not change this key from Discord, or null when they may. */
 export function changeRefusal(key: SettingKey, facts: MemberFacts): string | null {

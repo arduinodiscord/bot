@@ -1,3 +1,4 @@
+import { requireLevel } from '../utils/interactionRoles';
 import {
   InteractionHandler,
   InteractionHandlerTypes,
@@ -107,16 +108,12 @@ export class SpamModerationHandler extends InteractionHandler {
     if (parsed.action === 'cancel')
       return interaction.update({ content: 'Cancelled. Nothing was done.', components: [] });
 
-    // Each button needs the Discord permission for what it does, so a role
-    // that can only manage messages (e.g. via a channel overwrite on the
-    // mod-log channel) cannot ban through the bot.
+    // Role based: deleting messages is helper work; anything that acts on an
+    // account (time out, ban, blocklist, Not spam) needs a moderator.
     const required = REQUIRED_PERMISSION[parsed.action];
     if (!required) return interaction.reply({ content: 'Unknown action.', flags: MessageFlags.Ephemeral });
-    if (!interaction.memberPermissions?.has([PermissionFlagsBits.ManageMessages, required.flag]))
-      return interaction.reply({
-        content: `You need the ${required.name} and Manage Messages permissions to use this button.`,
-        flags: MessageFlags.Ephemeral,
-      });
+    const refusal = requireLevel(interaction, parsed.action === 'delete' ? 'helper' : 'moderator');
+    if (refusal) return interaction.reply({ content: refusal, flags: MessageFlags.Ephemeral });
 
     const gone =
       'This alert was already handled, or it expired (older than 24 hours, or the bot restarted). Act by hand if needed.';

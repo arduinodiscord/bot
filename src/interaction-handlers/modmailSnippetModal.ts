@@ -1,5 +1,5 @@
 import { InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
-import { MessageFlags, PermissionFlagsBits, type ModalSubmitInteraction } from 'discord.js';
+import { MessageFlags, type ModalSubmitInteraction } from 'discord.js';
 import { isHomeGuild } from '../utils/homeGuild';
 import { ephemeral, staffGate } from '../utils/modmail/discord';
 import { MODMAIL_IDS } from '../utils/modmail/embeds';
@@ -22,8 +22,6 @@ export class ModmailSnippetModalHandler extends InteractionHandler {
   public async run(interaction: ModalSubmitInteraction, name: string) {
     const denied = staffGate(interaction);
     if (denied) return ephemeral(interaction, denied);
-    if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages))
-      return ephemeral(interaction, 'You need the Manage Messages permission to edit snippets.');
     const problem = snippetNameProblem(name);
     if (problem) return ephemeral(interaction, problem);
     const content = interaction.fields.getTextInputValue('content').trim().slice(0, SNIPPET_CONTENT_MAX);

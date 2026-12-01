@@ -39,7 +39,7 @@ Caps and emoji rules exist but are off. When the bot isn't sure (an invite it co
 
 ## Alert buttons
 
-Every button needs Manage Messages plus the permission for what it does (Timeout Members, Ban Members, Kick Members, Manage Server). You also can't act on anyone whose highest role is at or above yours. Buttons stop working after 24 hours or a bot restart; act by hand then.
+**Delete messages only** needs a helper; every other button needs a moderator. You also can't act on anyone whose highest role is at or above yours. Buttons stop working after 24 hours or a bot restart; act by hand then.
 
 **Image alerts.** With several accounts, the labels say how many (up to 25).
 
@@ -55,7 +55,7 @@ Every button needs Manage Messages plus the permission for what it does (Timeout
 
 **Text-rule alerts:** Time out, Ban (asks to confirm), **Not a violation** (removes the spam violation and lifts the bot's timeout; deleted messages stay deleted).
 
-**Join-raid alerts:** Raise verification level (and Restore verification level afterwards; both need Manage Server), Kick listed accounts (skips staff and anyone at or above your role), Dismiss.
+**Join-raid alerts:** Raise verification level (and Restore verification level afterwards), Kick listed accounts (skips staff and anyone at or above your role), Dismiss.
 
 ## Moderation commands
 
@@ -87,7 +87,7 @@ Members DM the bot and confirm with **Send to staff**. Each ticket is a thread i
 - Answer with the buttons on the card or with commands:
   - `/reply message:...` sends under your name. `/areply` sends as "Arduino Staff Team".
   - `/note text:...` adds a note to the transcript only.
-  - `/snippet send name:...` sends a saved reply or any tag. `/snippet list` shows them. `/snippet add` and `/snippet remove` need Manage Messages.
+  - `/snippet send name:...` sends a saved reply or any tag. `/snippet list` shows them. 
   - `/close` closes now. `/close delay:2h` closes later unless the member replies. `/close delay:cancel` stops it. `silent:true` skips the DM.
 - `/contact user:@name message:...` opens a ticket with a member yourself.
 - `/block user:@name duration:7d` stops someone from opening tickets (leave out `duration` for permanent). `/unblock` lifts it.
@@ -95,20 +95,25 @@ Members DM the bot and confirm with **Send to staff**. Each ticket is a thread i
 ## Helper tools
 
 - `/tag name:needinfo user:@name` posts a help tag. Most tags go to the bot-commands channel and point the member there.
-- **Request more info:** right-click a message > Apps > Request more info. Posts the needinfo checklist as a reply. Helpers and moderators only.
+- **Request more info:** right-click a message > Apps > Request more info. Posts the needinfo checklist as a reply. Trusted members and up.
 - `/solved` (optionally `helper:@name` to thank them) marks a help post solved and closes it. The post's author can also click **Mark solved**.
 - `/openposts` lists open help posts, longest-waiting first.
 - Help posts with no activity for 3 days get a nudge, and are closed a week later if nobody replies.
 
 ## Roles and settings
 
-| Role | Who | Can |
-| --- | --- | --- |
-| Helper | Roles in `roles.helperRoleIds` | Request more info. Exempt from most text checks (not phishing links); images are still checked. |
-| Moderator | Roles in `roles.moderatorRoleIds`, or Manage Messages | Fully exempt from automod. Can use modmail (so can anyone with Timeout Members). |
-| Manager | Roles in `roles.managerRoleIds`, or Manage Server | Change settings with `/settings` |
+Access follows the server's roles. Each level can do everything the levels above it in this table can.
 
-`/settings view`, `get`, `set`, `reset` and `history` show and change settings. Every change is posted to the action log. Role settings need Manage Server. `/automod status` shows which text rules are on; `/automod filter` edits the banned-word list, website denylist and allowed invites (Manage Server).
+| Level | Can |
+| --- | --- |
+| Trusted, Knowledgeable | No tag suggestions. Request more info. |
+| Helper | `/purge`, the **Delete messages** alert button, `/solved` on any post, no cooldowns. Exempt from the text checks except phishing and denylisted links; images are still checked. |
+| Moderator | Warn, time out, kick, ban, unban, `/reason`, the other alert buttons, join-raid buttons, modmail. Fully exempt from automod. |
+| Manager | `/settings`, `/automod` (lists, keywords, guide), `/say` |
+
+The server owner and Administrator always count as managers. The roles for each level are set in `/settings` (`roles.*`). Until a level has roles set, the matching Discord permission stands in: Manage Messages for helper, Ban Members for moderator, Manage Server for manager.
+
+`/settings view`, `get`, `set`, `reset` and `history` show and change settings. Every change is posted to the action log. Changing the `roles.*` settings needs Manage Server. `/automod status` shows which text rules are on; `/automod filter` edits the banned-word list, website denylist and allowed invites.
 
 ## Getting help
 

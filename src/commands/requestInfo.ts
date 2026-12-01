@@ -8,7 +8,7 @@ import {
 } from 'discord.js';
 import { resolveTag } from '../utils/resolveTag';
 import { config } from '../utils/config';
-import { isModeratorInteraction } from '../utils/interactionRoles';
+import { isHelperInteraction, isTrustedInteraction } from '../utils/interactionRoles';
 
 /**
  * Whether a member may use "Request more info": staff always; otherwise only
@@ -18,7 +18,7 @@ import { isModeratorInteraction } from '../utils/interactionRoles';
 export function mayRequestInfo(
   isStaff: boolean,
   roleIds: readonly string[],
-  allowed: readonly string[] = config.helperRoleIds
+  allowed: readonly string[] = [...config.trustedRoleIds, ...config.knowledgeableRoleIds, ...config.helperRoleIds]
 ): boolean {
   return isStaff || roleIds.some((id) => allowed.includes(id));
 }
@@ -56,16 +56,18 @@ export class RequestInfoCommand extends Command {
   ) {
     if (!interaction.isMessageContextMenuCommand()) return;
 
-    const isStaff = isModeratorInteraction(interaction);
+    // Trusted members and up may use it; helpers and up skip the cooldown.
+    const isStaff = isHelperInteraction(interaction);
+    const trusted = isTrustedInteraction(interaction);
     const member = interaction.member;
     const roleIds = !member
       ? []
       : Array.isArray(member.roles)
         ? member.roles
         : [...member.roles.cache.keys()];
-    if (!mayRequestInfo(isStaff, roleIds))
+    if (!trusted && !mayRequestInfo(isStaff, roleIds))
       return interaction.reply({
-        content: 'Only helpers and staff can use Request more info.',
+        content: 'Only Trusted members, helpers and moderators can use Request more info.',
         flags: MessageFlags.Ephemeral,
       });
 

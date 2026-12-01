@@ -20,7 +20,7 @@ import {
   needsStarterLookup,
 } from '../utils/solveThread';
 import { config } from '../utils/config';
-import { isModeratorInteraction } from '../utils/interactionRoles';
+import { isHelperInteraction } from '../utils/interactionRoles';
 import { isHomeGuild } from '../utils/homeGuild';
 
 /** Handles the "Mark Solved" button posted in help threads (forum or text). */
@@ -48,7 +48,8 @@ export class SolvedButtonHandler extends InteractionHandler {
         flags: MessageFlags.Ephemeral,
       });
 
-    const isStaff = isModeratorInteraction(interaction);
+    // Helpers and up may mark any thread solved.
+    const isStaff = isHelperInteraction(interaction);
     const outside = helpChannelProblem(channel.parentId, isStaff, config.helpChannelIds);
     if (outside)
       return interaction.reply({ content: outside, flags: MessageFlags.Ephemeral });
