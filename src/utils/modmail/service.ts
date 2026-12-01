@@ -975,6 +975,11 @@ export async function blockUser(
   });
   pendingOpens.take(input.userId);
   await recordBlockAction(client, 'modmail-block', input.userId, input.by.id, input.reason, input.expiresAt);
+  void postModmailLog(
+    client,
+    `<@${input.by.id}> blocked <@${input.userId}> (\`${input.userId}\`) from modmail ${input.expiresAt ? `until <t:${Math.floor(input.expiresAt.getTime() / 1000)}:f>` : 'permanently'}.` +
+      (input.reason ? ` Reason: ${clip(input.reason, 500)}` : '')
+  );
   const open = await store.findOpenTicketByUser(prisma, input.userId);
   if (open)
     await systemLine(
@@ -1012,6 +1017,7 @@ export async function unblockUser(
   const removed = await store.deleteBlock(prisma, input.userId);
   if (!removed) return false;
   await recordBlockAction(client, 'modmail-unblock', input.userId, input.by.id, null, null);
+  void postModmailLog(client, `<@${input.by.id}> unblocked <@${input.userId}> (\`${input.userId}\`) from modmail.`);
   const open = await store.findOpenTicketByUser(prisma, input.userId);
   if (open) await systemLine(client, open, `<@${input.by.id}> unblocked this user.`);
   return true;
