@@ -25,6 +25,7 @@ import {
   type RaidButton,
   type RaidWave,
 } from '../utils/automod/joinRaid';
+import { plural } from '../utils/plural';
 
 const REQUIRED_PERMISSION: Record<RaidButton, { flag: bigint; name: string }> = {
   raise: { flag: PermissionFlagsBits.ManageGuild, name: 'Manage Server' },
@@ -69,7 +70,7 @@ export class JoinRaidHandler extends InteractionHandler {
         : interaction.reply({ content, flags: MessageFlags.Ephemeral });
 
     if (!interaction.guild || interaction.guildId !== config.serverId || interaction.channelId !== config.modLogChannelId)
-      return ephemeral('These buttons only work in the mod-log channel.');
+      return ephemeral('These buttons only work in the mod log channel.');
 
     const required = REQUIRED_PERMISSION[parsed.action];
     if (!interaction.memberPermissions?.has([PermissionFlagsBits.ManageMessages, required.flag]))
@@ -79,7 +80,7 @@ export class JoinRaidHandler extends InteractionHandler {
     if (parsed.action === 'restore') return this.restore(interaction, wave, ephemeral);
     if (!wave)
       return ephemeral(
-        'This raid alert has expired (older than 24 hours, or the bot restarted). Act manually from Server Settings if needed.'
+        'This raid alert expired (older than 24 hours, or the bot restarted). Act by hand in Server Settings if needed.'
       );
 
     try {
@@ -101,7 +102,7 @@ export class JoinRaidHandler extends InteractionHandler {
       }
     } catch (error) {
       container.logger.error(`Join raid: action "${parsed.action}" on wave ${wave.id} failed:`, error);
-      return ephemeral('Something went wrong while applying that action. Try again or act manually.').catch(() => null);
+      return ephemeral('Something went wrong, and the action may have stopped partway. Click the button again or act by hand.').catch(() => null);
     }
   }
 
@@ -115,7 +116,7 @@ export class JoinRaidHandler extends InteractionHandler {
     if (joinRaidTracker.raisedFromLevel !== null)
       return reply('The verification level is already raised. Use "Restore verification level" to undo it.');
     if (current >= GuildVerificationLevel.High)
-      return reply(`The verification level is already ${LEVEL_NAME[current]}; nothing to raise.`);
+      return reply(`The verification level is already ${LEVEL_NAME[current]}. Nothing to raise.`);
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     // Claim before the API call so a second click can't record "High" as the previous level.
@@ -129,7 +130,7 @@ export class JoinRaidHandler extends InteractionHandler {
       });
     if (!ok) {
       joinRaidTracker.raisedFromLevel = null;
-      return reply('Could not change the verification level. The bot needs the Manage Server permission.');
+      return reply("Couldn't change the verification level. The bot needs the Manage Server permission.");
     }
     wave.actions.push(`Verification raised to High (was ${LEVEL_NAME[current]}) by <@${interaction.user.id}>`);
     await logModerationAction(
@@ -139,7 +140,7 @@ export class JoinRaidHandler extends InteractionHandler {
       `Join raid wave ${wave.id}: ${LEVEL_NAME[current]} -> High`
     );
     await refreshAlert(wave);
-    return reply(`Raised the verification level to High (was ${LEVEL_NAME[current]}). Remember to restore it once the raid is over.`);
+    return reply(`Raised the verification level to High (was ${LEVEL_NAME[current]}). Click Restore verification level once the raid is over.`);
   }
 
   private async restore(
@@ -165,7 +166,7 @@ export class JoinRaidHandler extends InteractionHandler {
       });
     if (!ok) {
       joinRaidTracker.raisedFromLevel = previous;
-      return reply('Could not change the verification level. The bot needs the Manage Server permission.');
+      return reply("Couldn't change the verification level. The bot needs the Manage Server permission.");
     }
     await logModerationAction(
       interaction.user.id,
@@ -192,14 +193,14 @@ export class JoinRaidHandler extends InteractionHandler {
     const confirm = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(raidCustomId('kickconfirm', wave.id))
-        .setLabel(`Kick ${count} account(s)`)
+        .setLabel(`Kick ${plural(count, 'account')}`)
         .setStyle(ButtonStyle.Danger)
     );
     return interaction.reply({
       content:
-        `Kick the **${count}** account(s) that joined during this wave? ` +
-        `**${young}** of them are younger than ${youngDays} days.\n` +
-        'Accounts that already left, staff and members above your role are skipped. Kicked users can rejoin.',
+        `Kick the **${plural(count, 'account')}** that joined during this wave? ` +
+        `**${young}** of them ${young === 1 ? 'is' : 'are'} younger than ${youngDays} days.\n` +
+        'Accounts that already left, staff, and members at or above your role are skipped. Kicked members can rejoin.',
       components: [confirm],
       flags: MessageFlags.Ephemeral,
     });
@@ -250,7 +251,7 @@ export class JoinRaidHandler extends InteractionHandler {
       } else skipped++;
     }
 
-    const summary = `Kicked ${kicked} account(s); ${skipped} skipped (immune or not kickable); ${gone} had already left.`;
+    const summary = `Kicked ${plural(kicked, 'account')}. Skipped ${skipped} (staff, or ranked too high to kick). ${gone} had already left.`;
     wave.actions.push(`${summary} By <@${interaction.user.id}>`);
     await refreshAlert(wave);
     return interaction.editReply({ content: summary });

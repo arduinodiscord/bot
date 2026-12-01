@@ -150,7 +150,7 @@ async function postGuide(interaction: ChatInputCommandInteraction): Promise<unkn
       () => true,
       () => false
     );
-    return interaction.editReply({ content: ok ? `Refreshed the pinned guide: ${existing.url}` : 'Could not edit the pinned guide.' });
+    return interaction.editReply({ content: ok ? `Refreshed the pinned guide: ${existing.url}` : "Couldn't edit the pinned guide." });
   }
   try {
     const sent = await channel.send(payload);
@@ -166,10 +166,10 @@ async function postGuide(interaction: ChatInputCommandInteraction): Promise<unkn
     return interaction.editReply({
       content: pinned
         ? `Posted and pinned the guide: ${sent.url}`
-        : `Posted the guide (${sent.url}) but could not pin it${canPin ? '' : ': the bot needs Pin Messages'}. Pin it by hand.`,
+        : `Posted the guide (${sent.url}) but couldn't pin it${canPin ? '' : ': the bot needs Pin Messages'}. Pin it by hand.`,
     });
   } catch (error) {
     container.logger.error('Automod: posting the button guide failed:', error);
-    return interaction.editReply({ content: 'Could not post the guide in the mod log (missing Send Messages / Embed Links?).' });
+    return interaction.editReply({ content: "Couldn't post the guide in the mod log. Check my Send Messages and Embed Links permissions there." });
   }
 }

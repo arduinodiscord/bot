@@ -83,7 +83,7 @@ test('alert outcome wording', () => {
       violation: { count: 1, threshold: 3, windowHours: 48 },
       timedOutMs: 3 * HOUR,
     }),
-    'Message deleted, violation added (1/3 in 48h), and user timed out for 3h.'
+    'Message deleted, violation added (1/3 in 48h), and member timed out for 3h.'
   );
   assert.equal(describeOutcome({}), 'Nothing was done automatically.');
 });

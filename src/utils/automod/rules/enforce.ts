@@ -15,19 +15,19 @@ import { addViolation, automodTimeoutActive, noteAutomodTimeout, persistViolatio
  */
 
 export const SPAM_DM =
-  'You were timed out because a message you sent was detected as spam. An infraction was recorded.';
+  'You were timed out in the Arduino server because a message you sent was caught by the spam filter. A spam violation was recorded.';
 /** Same, for an invite in the user's name (there is no message). */
 export const SPAM_NAME_DM =
-  'You were timed out because your name contains a Discord server invite, which is treated as spam. An infraction was recorded. Remove the invite from your name.';
+  'You were timed out in the Arduino server because your name contains a Discord server invite, which counts as spam. A spam violation was recorded. Remove the invite from your name.';
 
 /** Short in-channel notices (the message is already gone; the notice deletes itself). */
 export const NOTICE_TEXT: Record<AutomodRuleId, string> = {
   spam: 'your message was removed as spam.',
   words: "your message was removed because it contained a word that isn't allowed here.",
-  mentions: "your message was removed: please don't mass-mention people or ping @everyone/@here.",
-  zalgo: "your message was removed: please don't use Zalgo text.",
-  caps: "your message was removed: please don't type in all caps.",
-  emoji: "your message was removed: please don't spam emoji.",
+  mentions: "your message was removed. Please don't mass-mention people or ping @everyone/@here.",
+  zalgo: "your message was removed. Please don't use Zalgo text.",
+  caps: "your message was removed. Please don't type in all caps.",
+  emoji: "your message was removed. Please don't spam emoji.",
 };
 
 export interface EnforceTarget {
@@ -160,7 +160,7 @@ export async function enforceHit(target: EnforceTarget, hit: RuleHit): Promise<R
         ? SPAM_NAME_DM
         : hit.rule === 'spam'
           ? SPAM_DM
-          : `Your message in the Arduino server was removed: ${NOTICE_TEXT[hit.rule]}`;
+          : `In the Arduino server, ${NOTICE_TEXT[hit.rule]}`;
     const sent = await user?.send(text).then(() => true).catch(() => false);
     if (!sent) outcome.dmFailed = true;
   }
