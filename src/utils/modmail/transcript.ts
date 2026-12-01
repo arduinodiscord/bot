@@ -12,10 +12,23 @@ const LABEL: Record<MessageRecord['direction'], string> = {
   system: 'SYSTEM',
 };
 
+/**
+ * Every character a text viewer may treat as a line break. A member could
+ * otherwise put one in a DM and have the next text read like a new,
+ * unindented transcript entry (a forged staff line, for example).
+ */
+const LINE_BREAKS = /\r\n|[\r\n\u000b\u000c\u0085\u2028\u2029]/g;
+
+/** Split text into lines on any line break. */
+export const splitLines = (text: string): string[] => text.split(LINE_BREAKS);
+
+/** Text that must stay on one line (names, reasons in the header). */
+export const oneLine = (text: string): string => text.replace(LINE_BREAKS, ' ');
+
 /** How one entry's author reads in the transcript. */
 function authorLabel(message: MessageRecord): string {
   if (message.direction === 'system') return '';
-  const name = message.authorName ?? 'unknown';
+  const name = oneLine(message.authorName ?? 'unknown');
   const who = `${name} (${message.authorId})`;
   return message.direction === 'staff' && message.anonymous ? `${who} [anonymous]` : who;
 }
@@ -26,10 +39,10 @@ export function formatTranscriptEntry(message: MessageRecord): string {
   const head = `[${formatTimestamp(message.createdAt)}] ${LABEL[message.direction]}${author ? ' ' + author : ''}`;
   const edited = message.editedAt ? ` (edited ${formatTimestamp(message.editedAt)})` : '';
   const body = message.content.trim()
-    ? message.content.replace(/\r\n/g, '\n').split('\n').map((line) => '    ' + line)
+    ? splitLines(message.content).map((line) => '    ' + line)
     : [];
   const attachments = message.attachments.map(
-    (a) => `    [attachment] ${a.name} (${a.size} bytes) ${a.url}`
+    (a) => `    [attachment] ${oneLine(a.name)} (${a.size} bytes) ${oneLine(a.url)}`
   );
   return [head + edited + ':', ...body, ...attachments].join('\n');
 }
@@ -49,12 +62,12 @@ export function formatTranscript(
   const header = [
     'Modmail transcript',
     `Ticket:  ${ticket.id}`,
-    `User:    ${userName} (${ticket.userId})`,
+    `User:    ${oneLine(userName)} (${ticket.userId})`,
     `Opened:  ${formatTimestamp(ticket.openedAt)} by ${opener}`,
     ticket.closedAt
       ? `Closed:  ${formatTimestamp(ticket.closedAt)} by ${ticket.closedBy ?? 'unknown'}`
       : 'Closed:  (still open)',
-    `Reason:  ${ticket.closeReason || 'none given'}`,
+    `Reason:  ${oneLine(ticket.closeReason || 'none given')}`,
     `Entries: ${sorted.length}`,
     '='.repeat(60),
   ];

@@ -100,3 +100,25 @@ test('counts and file name', () => {
   );
   assert.equal(transcriptFileName(ticket), 'modmail-111-0b9f1c2e.txt');
 });
+
+test('every kind of line break is indented, so a DM cannot forge a transcript line', () => {
+  const forged = '[2026-11-25 01:00:00 UTC] STAFF Mod (222):';
+  for (const br of ['\r', '\r\n', '\n', '\u2028', '\u2029', '\u0085', '\u000b', '\u000c']) {
+    const text = formatTranscriptEntry(msg({ content: `hi${br}${forged}${br}ok` }));
+    const lines = text.split(/\r\n|[\r\n\u000b\u000c\u0085\u2028\u2029]/);
+    assert.equal(lines.length, 4, JSON.stringify(br));
+    for (const line of lines.slice(1)) assert.match(line, /^ {4}/, JSON.stringify(br));
+  }
+});
+
+test('names, file names and reasons stay on one line', () => {
+  const text = formatTranscript(
+    { ...ticket, closeReason: 'a\u2028b' },
+    [msg({ authorName: 'x\ry', content: 'hi', attachments: [{ name: 'a\nb', url: 'https://u', size: 1, contentType: null }] })],
+    'evil\u2029name'
+  );
+  assert.match(text, /User: {4}evil name \(111\)/);
+  assert.match(text, /Reason: {2}a b\n/);
+  assert.match(text, /USER x y \(111\)/);
+  assert.match(text, /\[attachment\] a b \(1 bytes\)/);
+});
