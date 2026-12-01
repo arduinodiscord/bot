@@ -20,6 +20,33 @@ export function isModmailStaff(input: StaffCheckInput): boolean {
   return input.roleIds.some((id) => input.staffRoleIds.includes(id));
 }
 
+/** A role as the visibility check sees it. */
+export interface RoleVisibility {
+  id: string;
+  name: string;
+  /** Can view the channel (overwrites applied). */
+  canView: boolean;
+  /** Has Moderate Members (Administrator implies it). */
+  hasModerateMembers: boolean;
+  /** The bot's own managed role, which is expected to see everything. */
+  isOwnBotRole?: boolean;
+}
+
+/**
+ * Names of roles that can see a modmail channel but aren't staff (neither a
+ * moderator role nor Moderate Members). `everyoneId` is the guild id, the
+ * id of @everyone. Empty when the channel is staff-only.
+ */
+export function nonStaffViewers(
+  roles: readonly RoleVisibility[],
+  moderatorRoleIds: readonly string[],
+  everyoneId: string
+): string[] {
+  return roles
+    .filter((r) => r.canView && !r.isOwnBotRole && !r.hasModerateMembers && !moderatorRoleIds.includes(r.id))
+    .map((r) => (r.id === everyoneId ? '@everyone' : r.name));
+}
+
 /** Shown when a non-staff member uses a modmail command or button. */
 export const NOT_STAFF_MESSAGE = 'Only staff can use modmail.';
 
