@@ -1,3 +1,4 @@
+import { alertTargetProblem } from '../utils/moderation/hierarchy';
 import { InteractionHandler, InteractionHandlerTypes, container } from '@sapphire/framework';
 import {
   ActionRowBuilder,
@@ -82,6 +83,17 @@ export class AutomodRuleModerationHandler extends InteractionHandler {
         allowedMentions: { parse: [] },
         flags: MessageFlags.Ephemeral,
       });
+    }
+
+    // Acting on a user needs the same rank as the slash commands: a moderator
+    // can't time out or ban someone at or above their own top role.
+    if (parsed.action === 'timeout' || parsed.action === 'banconfirm') {
+      const target = peekRuleIncident(parsed.incidentId);
+      const problem = target && (await alertTargetProblem(interaction.guild, interaction.user.id, target.userId));
+      if (problem)
+        return parsed.action === 'banconfirm'
+          ? interaction.update({ content: problem, components: [] })
+          : interaction.reply({ content: problem, flags: MessageFlags.Ephemeral });
     }
 
     const incident = claimRuleIncident(parsed.incidentId);
