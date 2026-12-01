@@ -34,6 +34,7 @@ const REQUIRED_PERMISSION: Record<RaidButton, { flag: bigint; name: string }> = 
   kick: { flag: PermissionFlagsBits.KickMembers, name: 'Kick Members' },
   kickconfirm: { flag: PermissionFlagsBits.KickMembers, name: 'Kick Members' },
   dismiss: { flag: PermissionFlagsBits.ManageMessages, name: 'Manage Messages' },
+  cancel: { flag: PermissionFlagsBits.ManageMessages, name: 'Manage Messages' },
 };
 
 const LEVEL_NAME: Record<number, string> = {
@@ -72,6 +73,9 @@ export class JoinRaidHandler extends InteractionHandler {
 
     if (!interaction.guild || interaction.guildId !== config.serverId || interaction.channelId !== config.modLogChannelId)
       return ephemeral('These buttons only work in the mod log channel.');
+
+    if (parsed.action === 'cancel')
+      return interaction.update({ content: 'Cancelled. Nothing was done.', components: [] });
 
     // Raid actions (verification level, kicks) are moderator work (role based).
     const refusal = requireLevel(interaction, 'moderator');
@@ -195,7 +199,11 @@ export class JoinRaidHandler extends InteractionHandler {
       new ButtonBuilder()
         .setCustomId(raidCustomId('kickconfirm', wave.id))
         .setLabel(`Kick ${plural(count, 'account')}`)
-        .setStyle(ButtonStyle.Danger)
+        .setStyle(ButtonStyle.Danger),
+      new ButtonBuilder()
+        .setCustomId(raidCustomId('cancel', wave.id))
+        .setLabel('Cancel')
+        .setStyle(ButtonStyle.Secondary)
     );
     return interaction.reply({
       content:

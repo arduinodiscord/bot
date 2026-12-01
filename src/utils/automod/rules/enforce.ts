@@ -1,3 +1,4 @@
+import { formatDuration } from '../../moderation/duration';
 import { container } from '@sapphire/framework';
 import type { Guild, GuildMember, Message } from 'discord.js';
 import { config, automodConfig, automodRulesConfig, type AutomodRuleId } from '../../config';
@@ -14,11 +15,27 @@ import { addViolation, automodTimeoutActive, noteAutomodTimeout, persistViolatio
  * never message text.
  */
 
-export const SPAM_DM =
-  'You were timed out in the Arduino server because a message you sent was caught by the spam filter. A spam violation was recorded.';
-/** Same, for an invite in the user's name (there is no message). */
-export const SPAM_NAME_DM =
-  'You were timed out in the Arduino server because your name contains a Discord server invite, which counts as spam. A spam violation was recorded. Remove the invite from your name.';
+/**
+ * The DM for a spam hit, saying what actually happened (sent after the
+ * timeout is applied, and before a kick so it can still be delivered).
+ */
+export function spamDm(opts: {
+  inName: boolean;
+  timedOutMs?: number;
+  kicking: boolean;
+  violationRecorded: boolean;
+}): string {
+  const cause = opts.inName
+    ? 'your name contains a Discord server invite, which counts as spam'
+    : 'a message you sent was caught by the spam filter';
+  const fix = opts.inName ? ' Remove the invite from your name.' : '';
+  if (opts.kicking)
+    return `You are being removed from the Arduino server because ${cause}, after repeated spam. You can rejoin with an invite.${fix}`;
+  const recorded = opts.violationRecorded ? ' A spam violation was recorded.' : '';
+  if (opts.timedOutMs)
+    return `You were timed out for ${formatDuration(opts.timedOutMs)} in the Arduino server because ${cause}.${recorded}${fix}`;
+  return `In the Arduino server, ${cause}${opts.inName ? '' : ', so it was removed'}.${recorded}${fix}`;
+}
 
 /** Short in-channel notices (the message is already gone; the notice deletes itself). */
 export const NOTICE_TEXT: Record<AutomodRuleId, string> = {
@@ -152,20 +169,7 @@ export async function enforceHit(target: EnforceTarget, hit: RuleHit): Promise<R
     }
   }
 
-  // 4. DM before timeout/kick (a kicked user can no longer be messaged).
-  if (actions.has('dm')) {
-    const user = member?.user ?? (await container.client.users.fetch(userId).catch(() => null));
-    const text =
-      hit.trigger === 'joinName'
-        ? SPAM_NAME_DM
-        : hit.rule === 'spam'
-          ? SPAM_DM
-          : `In the Arduino server, ${NOTICE_TEXT[hit.rule]}`;
-    const sent = await user?.send(text).then(() => true).catch(() => false);
-    if (!sent) outcome.dmFailed = true;
-  }
-
-  // 5. Timeout.
+  // 4. Timeout.
   let autoTimedOut = false;
   // Already in the automod's timeout: don't restart it for every message of the
   // burst. Checked against the live member too, so a timeout a moderator lifted
@@ -182,7 +186,24 @@ export async function enforceHit(target: EnforceTarget, hit: RuleHit): Promise<R
     } else outcome.timeoutFailed = true;
   }
 
-  // 6. Violation threshold reached: kick.
+  // 6. DM, after the timeout so it says what happened, and before a kick
+  // (a kicked user can no longer be messaged).
+  if (actions.has('dm')) {
+    const user = member?.user ?? (await container.client.users.fetch(userId).catch(() => null));
+    const text =
+      hit.rule === 'spam'
+        ? spamDm({
+            inName: hit.trigger === 'joinName',
+            timedOutMs: outcome.timedOutMs,
+            kicking: kickDue,
+            violationRecorded: Boolean(outcome.violation),
+          })
+        : `In the Arduino server, ${NOTICE_TEXT[hit.rule]}`;
+    const sent = await user?.send(text).then(() => true).catch(() => false);
+    if (!sent) outcome.dmFailed = true;
+  }
+
+  // 7. Violation threshold reached: kick.
   if (kickDue) {
     const kicked = await kick(guild, member, userId, `${reason}; ${outcome.violation?.count} spam violations`);
     if (kicked) {

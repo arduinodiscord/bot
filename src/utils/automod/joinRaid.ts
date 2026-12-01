@@ -202,7 +202,7 @@ const days = (ms: number): string => {
   return Number.isInteger(d) ? `${d}` : d.toFixed(1);
 };
 
-export type RaidButton = 'raise' | 'restore' | 'kick' | 'kickconfirm' | 'dismiss';
+export type RaidButton = 'raise' | 'restore' | 'kick' | 'kickconfirm' | 'dismiss' | 'cancel';
 export const raidCustomId = (action: RaidButton, waveId: string): string => `joinraid:${action}:${waveId}`;
 
 export interface RaidAlertState {

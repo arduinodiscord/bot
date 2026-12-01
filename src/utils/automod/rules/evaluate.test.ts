@@ -1,3 +1,4 @@
+import { spamDm } from './enforce';
 import { test, beforeEach } from 'node:test';
 import { domainToASCII } from 'node:url';
 import assert from 'node:assert/strict';
@@ -221,4 +222,13 @@ test('stored reasons never contain message text', async () => {
   const hit = await evaluateMessage('secret words https://dlscord.gift/x', opts());
   assert.equal(hitReason(hit!), 'automod: spam (scam/phishing link)');
   assert.ok(!hitReason(hit!).includes('secret'));
+});
+
+test('the spam DM says what actually happened', () => {
+  assert.match(spamDm({ inName: false, timedOutMs: 3 * 3_600_000, kicking: false, violationRecorded: true }), /timed out for 3h.*violation was recorded/);
+  // No timeout applied (already timed out, failed, or not in the rule's actions): don't claim one.
+  const noTimeout = spamDm({ inName: false, kicking: false, violationRecorded: false });
+  assert.doesNotMatch(noTimeout, /timed out|violation/);
+  assert.match(noTimeout, /removed/);
+  assert.match(spamDm({ inName: true, kicking: true, violationRecorded: true }), /being removed.*Remove the invite from your name/);
 });

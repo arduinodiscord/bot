@@ -57,6 +57,8 @@ export class AutomodRuleModerationHandler extends InteractionHandler {
   public async run(interaction: ButtonInteraction, parsed: ParsedRuleButton) {
     if (!interaction.guild || interaction.guildId !== config.serverId || interaction.channelId !== config.modLogChannelId)
       return interaction.reply({ content: 'These buttons only work in the mod log channel.', flags: MessageFlags.Ephemeral });
+    if (parsed.action === 'cancel')
+      return interaction.update({ content: 'Cancelled. Nothing was done.', components: [] });
     const required = REQUIRED[parsed.action];
     if (!required) return interaction.reply({ content: 'Unknown action.', flags: MessageFlags.Ephemeral });
     // Every rule-alert button acts on an account: moderators only (role based).
@@ -74,7 +76,11 @@ export class AutomodRuleModerationHandler extends InteractionHandler {
         new ButtonBuilder()
           .setCustomId(`${RULE_BUTTON_PREFIX}:banconfirm:${pending.id}:${interaction.message.id}`)
           .setLabel('Ban')
-          .setStyle(ButtonStyle.Danger)
+          .setStyle(ButtonStyle.Danger),
+        new ButtonBuilder()
+          .setCustomId(`${RULE_BUTTON_PREFIX}:cancel:${pending.id}`)
+          .setLabel('Cancel')
+          .setStyle(ButtonStyle.Secondary)
       );
       return interaction.reply({
         content: `Ban <@${pending.userId}>? This also deletes their messages from the last 24 hours.`,

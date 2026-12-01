@@ -346,7 +346,7 @@ const tags: Record<string, Tag> = {
           {
             name: 'Boards that are __NOT__ HID compliant',
             value:
-              'Uno (R3 or older), Mega, Nano (328), and Pro Mini cannot be used as HID devices. Attempting to do so will result in a bricked board.',
+              'Uno (R3 or older), Mega, Nano (328) and Pro Mini cannot act as a USB keyboard or mouse: their microcontroller has no native USB, so the Keyboard and Mouse libraries won\'t compile for them. Use a Leonardo, Micro, Pro Micro, Uno R4 or another board with native USB.',
           },
           {
             name: 'Boards that __ARE__ HID compliant',
@@ -473,7 +473,7 @@ const tags: Record<string, Tag> = {
           {
             name: '2. Is your `#include` statement spelled correctly?',
             value:
-              'Check the capitalization too. Also, there is a difference in the way you include libraries: if you are using a library that is not in the Library Manager, you need to use `#include <yourlib.h>` instead of `#include "yourlib.h"`.',
+              'Check the capitalization too. Use `#include <yourlib.h>` for an installed library (Library Manager or your libraries folder). Use `#include "yourlib.h"` only for a file in your sketch folder: quotes look there first, then in the libraries.',
           },
           {
             name: '3. Did you download it manually?',
@@ -552,7 +552,7 @@ const tags: Record<string, Tag> = {
           {
             name: '1. How much power can an Arduino provide?',
             value:
-              'Most PC USB ports are limited to 500mA. The Arduino has a fuse on the board to help protect your PC and the Arduino from shorts. This is limited to 400mA. If you try to draw more current than this, the fuse will get hot and stop the short.',
+              'Most PC USB ports are limited to 500mA. The UNO has a resettable fuse (polyfuse) on its USB power line to protect your PC and the board from shorts. It trips at around 500mA: it heats up and cuts the current until the short is removed, then recovers.',
           },
           {
             name: '2. How much power can each pin of the Arduino provide?',
