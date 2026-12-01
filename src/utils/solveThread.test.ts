@@ -1,7 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ChannelType } from 'discord.js';
-import { SOLVED_PREFIX, canMarkSolved, needsStarterLookup } from './solveThread';
+import { SOLVED_PREFIX, canMarkSolved, helpChannelProblem, needsStarterLookup } from './solveThread';
+
+test('members can only solve threads in help channels; staff anywhere', () => {
+  const help = ['help1'];
+  assert.equal(helpChannelProblem('help1', false, help), null);
+  assert.notEqual(helpChannelProblem('general', false, help), null);
+  assert.notEqual(helpChannelProblem(null, false, help), null);
+  assert.equal(helpChannelProblem('general', true, help), null);
+});
 
 const thread = (parentType: ChannelType, name = 'LED not blinking') => ({
   name,
