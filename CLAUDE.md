@@ -46,14 +46,19 @@ Co-Authored-By: Claude <noreply@anthropic.com>
 
 **Automod pipeline** (`src/utils/automod/`):
 - `signature.ts` — cheap metadata fingerprint per image attachment
-- `phash.ts` — perceptual hash (dHash) via Jimp for near-duplicate matching
+- `phash.ts` — content id (SHA-256) and DCT perceptual hash (pHash) via Jimp for every image on a message (up to 10), for exact and near-duplicate matching
 - `tracker.ts` — in-memory sliding-window state for burst and cross-channel fan-out detection
 - `flood.ts` — short-message flood detector
 - `crosspost.ts` — cross-channel question-spam detector (Jaccard similarity + new-member spread)
 - `blocklist.ts` — confirmed-spam fingerprint store (in-memory + DB)
 - `incidents.ts` — creates `Incident` objects passed to the console
-- `console.ts` — builds moderator alert embeds with action buttons (Confirm / Timeout / Ban / Delete / Not spam)
+- `console.ts` — builds moderator alert embeds with action buttons (image alerts: Scam / Spam / Ban / Time out / Delete / Not spam; flood and cross-post alerts: Time out / Delete / Ban / Not spam) and the pinned button guide
+- `raidAlerts.ts` — one alert per raid: later incidents for the same image merge into the open alert, which is edited (rate-limited); its buttons keep the first incident id
+- `keywords.ts` — OCR scam keywords: seeds, words learned from Confirm scam (with a per-image record so Not spam can unlearn them), and a block list
+- `imageCommands.ts` — `/automod keywords ...` and `/automod guide` (wired into `src/commands/automod.ts`)
 - `joinRaid.ts` — join-wave detection (+ optional minimum account age, checked in `memberAdd.ts`); a wave ends when the join rate drops under the trigger, goes quiet, is dismissed, or after 15 minutes; buttons in `src/interaction-handlers/joinRaid.ts` (raise/restore verification level, kick wave, dismiss)
+
+Scam and Ban buttons ask for a second click (`automod:yes-<action>:<incident>:<alert message>`), handled in `src/interaction-handlers/spamModeration.ts`.
 
 The whole pipeline is triggered in `src/listeners/messageCreate.ts`. The three detectors (image, flood, crosspost) run independently on each message.
 

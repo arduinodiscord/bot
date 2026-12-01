@@ -53,11 +53,15 @@ export interface Incident {
   severity: 'scam' | 'spam';
   /** Whether this alert was posted by learning mode below the normal tier gate. */
   learning: boolean;
-  /** Set when the bot timed the user out automatically, so "Not spam" can undo it. */
-  autoTimedOut?: boolean;
-  /** Set when the bot banned the user automatically ("Not spam" can't unban). */
-  autoBanned?: boolean;
+  /** Accounts the bot timed out automatically, so "Not spam" can undo it. */
+  autoTimedOutUserIds?: string[];
+  /** Accounts the bot banned automatically ("Not spam" can't unban). */
+  autoBannedUserIds?: string[];
 }
+
+/** Flood and cross-post incidents: about message text, with no image to blocklist. */
+export const isTextIncident = (incident: Pick<Incident, 'level'>): boolean =>
+  incident.level === 'flood' || incident.level === 'crosspost';
 
 /**
  * In-memory store of open incidents, keyed by a short id embedded in the

@@ -2,7 +2,7 @@ import { Events, Listener, container } from '@sapphire/framework';
 import { type GuildMember, type Message } from 'discord.js';
 import { config, automodConfig } from '../utils/config';
 import { isHelper, isModerator } from '../utils/roles';
-import { imageSignatures, isRaidShaped, messageText } from '../utils/automod/signature';
+import { imageAttachments, imageSignatures, isRaidShaped, messageText } from '../utils/automod/signature';
 import { imageFingerprints, fetchEvidence, type ImageFingerprint } from '../utils/automod/phash';
 import { ocrMessage } from '../utils/automod/ocr';
 import {
@@ -42,6 +42,7 @@ import {
   MAX_DELETE_PER_INCIDENT,
   countAlreadyDeleted,
 } from '../utils/automod/console';
+import { mergeIntoRaidAlert, reserveRaidAlert, type EditableAlert } from '../utils/automod/raidAlerts';
 
 /** Severity order, so a more severe detection can break through the alert cooldown. */
 const TIER_RANK: Record<Tier, number> = { none: 0, low: 1, medium: 2, high: 3, critical: 4 };
@@ -93,6 +94,15 @@ export class MessageCreateListener extends Listener {
     const contentIds = unvetted.flatMap((i) => (i.contentId ? [i.contentId] : []));
     const hashes = unvetted.flatMap((i) => (i.hash ? [i.hash] : []));
     const block = checkBlocklist(fp.contentIds, hashes);
+    // The image moderators should see: the one that matched the blocklist (it
+    // may be any of up to 10), otherwise the first.
+    const shownImage = Math.max(
+      0,
+      fp.images.findIndex((i) => {
+        const hit = checkBlocklist(i.contentId ? [i.contentId] : [], i.hash && !vetted(i) ? [i.hash] : []);
+        return hit.exact !== null || hit.near !== null;
+      })
+    );
     // Skip only when EVERY image is a moderator-vetted exact image: one
     // allowlisted picture must not carry a scam image through with it.
     if (fp.images.length === imageCount && unvetted.length === 0 && block.exact !== 'scam') {
@@ -282,7 +292,7 @@ export class MessageCreateListener extends Listener {
     let evidence: Buffer | undefined;
     if (tier === 'critical' || tier === 'high') {
       // Grab a copy of the image first: once deleted, moderators can't see it.
-      const evidenceFetch = fetchEvidence(message);
+      const evidenceFetch = fetchEvidence(message, shownImage);
       const attempted = Math.min(
         messages.length,
         countAlreadyDeleted(messages) + MAX_DELETE_PER_INCIDENT
@@ -298,7 +308,7 @@ export class MessageCreateListener extends Listener {
         );
         const deleted = await deleteIncidentMessages(container.client, incident).catch(() => 0);
         autoAction = { attempted, deleted, banned };
-        incident.autoBanned = banned;
+        if (banned) incident.autoBannedUserIds = [message.author.id];
       } else {
         // Time out first so the raider stops posting while deletes run.
         const timedOut = timeoutMember(message.guild, message.author.id, `Automod: ${reason}`).catch(
@@ -307,11 +317,32 @@ export class MessageCreateListener extends Listener {
         evidence = await evidenceFetch;
         const deleted = await deleteIncidentMessages(container.client, incident).catch(() => 0);
         autoAction = { attempted, deleted, timedOut: await timedOut };
-        incident.autoTimedOut = autoAction.timedOut;
+        if (autoAction.timedOut) incident.autoTimedOutUserIds = [message.author.id];
       }
     }
 
+    const evidenceRef = {
+      image: evidence,
+      previewUrl: imageAttachments(message)[shownImage]?.proxyURL,
+    };
+
+    // One alert per raid: if moderators already have an open alert for this
+    // image, update it instead of posting another. The author is added to the
+    // accounts its buttons act on only if the post had the raid shape or the
+    // bot was confident enough to act on it.
+    const merged = await mergeIntoRaidAlert(incident, {
+      autoAction,
+      authorIsRaider: raidShaped || tier === 'high' || tier === 'critical',
+      evidence: evidenceRef,
+      now,
+    });
     const rank = TIER_RANK[tier];
+    if (merged) {
+      // Moderators were told (in the open alert): same cooldown as a new alert.
+      markAlerted(message.author.id, now, rank);
+      return;
+    }
+
     if (!shouldAlert(message.author.id, now, rank)) {
       container.logger.info(
         `Automod: alert for ${message.author.id} suppressed by cooldown (score ${score}, ${tier})${
@@ -322,10 +353,11 @@ export class MessageCreateListener extends Listener {
     }
     markAlerted(message.author.id, now, rank);
 
-    await this.postAlert(message, incident, autoAction, {
-      image: evidence,
-      previewUrl: message.attachments.first()?.proxyURL,
-    });
+    // Reserved before sending, so raiders arriving meanwhile join this alert.
+    const group = reserveRaidAlert({ incident, autoAction, evidence: evidenceRef, now });
+    const sent = await this.postAlert(message, incident, autoAction, evidenceRef);
+    if (sent) await group.attach(sent.message, sent.member);
+    else group.cancel();
   }
 
   /**
@@ -375,6 +407,7 @@ export class MessageCreateListener extends Listener {
           `Automod: ${incident.reason}`
         ).catch(() => false),
       };
+    if (autoAction?.timedOut) incident.autoTimedOutUserIds = [message.author.id];
 
     await this.postAlert(message, incident, autoAction);
   }
@@ -462,7 +495,7 @@ export class MessageCreateListener extends Listener {
     incident: Incident,
     autoAction: AutoActionResult | null,
     evidence?: { image?: Buffer; previewUrl?: string }
-  ): Promise<void> {
+  ): Promise<{ message: EditableAlert; member: GuildMember | null } | null> {
     const channel = await container.client.channels
       .fetch(config.modLogChannelId)
       .catch(() => null);
@@ -470,7 +503,7 @@ export class MessageCreateListener extends Listener {
       container.logger.warn(
         `Automod: logs.modChannelId ${config.modLogChannelId} is not a sendable channel; cannot post alert.`
       );
-      return;
+      return null;
     }
 
     const member =
@@ -478,7 +511,8 @@ export class MessageCreateListener extends Listener {
       (await message.guild.members.fetch(message.author.id).catch(() => null));
 
     try {
-      await channel.send(buildAlertPayload(incident, member, autoAction, evidence));
+      const sent = await channel.send(buildAlertPayload(incident, member, autoAction, evidence));
+      return { message: sent, member };
     } catch (error) {
       // The auto-action (if any) already happened; make sure it is not lost.
       container.logger.error(
@@ -487,6 +521,7 @@ export class MessageCreateListener extends Listener {
         }`,
         error
       );
+      return null;
     }
   }
 }

@@ -19,6 +19,7 @@ import {
 } from '../utils/automod/filters';
 import { RULE_LABEL, SPAM_TRIGGER_LABEL, type SpamTrigger } from '../utils/automod/rules/evaluate';
 import { phishingListLoadedAt, phishingListSize } from '../utils/automod/rules/phishingList';
+import { guideSubcommand, keywordsGroup, runImageAutomodCommand } from '../utils/automod/imageCommands';
 
 const TYPE_LABEL: Record<FilterType, string> = {
   word: 'banned words',
@@ -95,10 +96,16 @@ export class AutomodCommand extends Command {
             .addSubcommand((sub) => sub.setName('list').setDescription('Show a list').addStringOption(typeOption))
         )
         .addSubcommand((sub) => sub.setName('status').setDescription('Which rules are on, and their thresholds'))
+        // Image automod: learned scam words and the alert button guide.
+        .addSubcommandGroup(keywordsGroup)
+        .addSubcommand(guideSubcommand)
     );
   }
 
   public override async chatInputRun(interaction: Command.ChatInputCommandInteraction) {
+    // `keywords` and `guide` (image automod) have their own permission check.
+    const image = runImageAutomodCommand(interaction);
+    if (image) return image;
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild))
       return interaction.reply({ content: 'You need the Manage Server permission to use this.', flags: MessageFlags.Ephemeral });
 

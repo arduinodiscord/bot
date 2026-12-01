@@ -8,7 +8,7 @@
  */
 import { SIM_GUILD_ID, SIM_MOD_LOG_ID } from './simEnv';
 import { container } from '@sapphire/framework';
-import { Collection, PermissionFlagsBits, type MessageCreateOptions } from 'discord.js';
+import { Collection, DiscordAPIError, PermissionFlagsBits, type MessageCreateOptions } from 'discord.js';
 import { createHash } from 'node:crypto';
 import { Jimp } from 'jimp';
 import { markAutomodReady } from '../utils/automod/state';
@@ -28,7 +28,12 @@ export interface World {
   deletes: { channelId: string; messageId: string }[];
   timeouts: { userId: string; duration: number | null; reason?: string }[];
   bans: { userId: string; reason?: string }[];
+  /** Alerts as currently shown: an edit replaces the entry in place. */
   alerts: MessageCreateOptions[];
+  /** Every edit of a posted alert, in order. */
+  alertEdits: MessageCreateOptions[];
+  /** Posted alert messages by id. */
+  sent: Map<string, SentAlert>;
   logs: LogCall[];
   /** Make the next mod-log send() calls throw. */
   failModLog: boolean;
@@ -47,7 +52,7 @@ export interface FakeMember {
   moderatable: boolean;
   bannable: boolean;
   permissions: { has(flag: bigint): boolean };
-  roles: { cache: { has(id: string): boolean } };
+  roles: { cache: { has(id: string): boolean }; highest: { position: number } };
   displayAvatarURL(): string;
   timeout(duration: number | null, reason?: string): Promise<unknown>;
 }
@@ -56,6 +61,8 @@ export interface MemberOptions {
   /** Days since joining the server (default 400: an established member). */
   joinedDaysAgo?: number;
   staff?: boolean;
+  /** Position of the member's highest role (default 1; moderators 10, the bot 50). */
+  rolePosition?: number;
   moderatable?: boolean;
   bannable?: boolean;
 }
@@ -72,7 +79,7 @@ export function addMember(id: string, opts: MemberOptions = {}): FakeMember {
     permissions: {
       has: (flag: bigint) => Boolean(opts.staff) && flag === PermissionFlagsBits.ManageMessages,
     },
-    roles: { cache: { has: () => false } },
+    roles: { cache: { has: () => false }, highest: { position: opts.rolePosition ?? 1 } },
     displayAvatarURL: () => `https://cdn.discordapp.com/embed/avatars/0.png`,
     timeout: async (duration, reason) => {
       world.timeouts.push({ userId: id, duration, reason });
@@ -90,21 +97,36 @@ export const addNewMember = (id: string, opts: MemberOptions = {}) =>
 
 export interface FakeGuild {
   id: string;
+  ownerId: string;
   members: {
+    me: FakeMember | null;
     fetch(id: string): Promise<FakeMember>;
+    fetchMe(): Promise<FakeMember>;
     ban(id: string, opts?: { reason?: string }): Promise<unknown>;
   };
 }
 
+export const SIM_BOT_ID = 'bot';
+export const SIM_OWNER_ID = 'owner';
+
+/** Discord's "Unknown Member" REST error, as discord.js throws it. */
+const unknownMember = () =>
+  new DiscordAPIError({ code: 10007, message: 'Unknown Member' }, 10007, 404, 'GET', '/guilds/x/members/y', {});
+
 function makeGuild(): FakeGuild {
   return {
     id: SIM_GUILD_ID,
+    ownerId: SIM_OWNER_ID,
     members: {
+      get me() {
+        return world.members.get(SIM_BOT_ID) ?? null;
+      },
       fetch: async (id: string) => {
         const m = world.members.get(id);
-        if (!m) throw Object.assign(new Error('Unknown Member'), { code: 10007 });
+        if (!m) throw unknownMember();
         return m;
       },
+      fetchMe: async () => world.members.get(SIM_BOT_ID)!,
       ban: async (id: string, opts?: { reason?: string }) => {
         world.bans.push({ userId: id, reason: opts?.reason });
       },
@@ -134,15 +156,58 @@ function textChannel(channelId: string) {
   };
 }
 
+/** A posted mod-log message, shaped like the discord.js Message the bot edits. */
+export interface SentAlert {
+  id: string;
+  readonly embeds: unknown[];
+  readonly components: unknown[];
+  edit(payload: MessageCreateOptions): Promise<SentAlert>;
+}
+
+const json = (x: unknown) =>
+  x && typeof (x as { toJSON?: unknown }).toJSON === 'function' ? (x as { toJSON(): unknown }).toJSON() : x;
+
 function modLogChannel() {
+  const base = textChannel(SIM_MOD_LOG_ID);
   return {
-    ...textChannel(SIM_MOD_LOG_ID),
+    ...base,
+    messages: {
+      ...base.messages,
+      fetch: async (id: string) => {
+        const m = world.sent.get(id);
+        if (!m) throw Object.assign(new Error('Unknown Message'), { code: 10008 });
+        return m;
+      },
+    },
     send: async (payload: MessageCreateOptions) => {
       if (world.failModLog) throw new Error('Missing Permissions');
+      const index = world.alerts.length;
       world.alerts.push(payload);
-      return { id: `alert-${world.alerts.length}` };
+      const sent: SentAlert = {
+        id: `alert-${index + 1}`,
+        get embeds() {
+          return (world.alerts[index].embeds ?? []).map(json);
+        },
+        get components() {
+          return (world.alerts[index].components ?? []).map(json);
+        },
+        async edit(edit: MessageCreateOptions) {
+          world.alertEdits.push(edit);
+          world.alerts[index] = { ...world.alerts[index], ...edit };
+          return sent;
+        },
+      };
+      world.sent.set(sent.id, sent);
+      return sent;
     },
   };
+}
+
+/** The posted alert message carrying this incident's buttons. */
+export function alertMessageOf(incidentId: string): SentAlert | undefined {
+  return [...world.sent.values()].find((m) =>
+    JSON.stringify(m.components).includes(`:${incidentId}"`)
+  );
 }
 
 // ---------------------------------------------------------------- images
@@ -288,10 +353,15 @@ export function resetWorld(): World {
     timeouts: [],
     bans: [],
     alerts: [],
+    alertEdits: [],
+    sent: new Map(),
     logs: [],
     failModLog: false,
     members: new Map(),
   };
+  // The bot outranks everyone; the default moderators outrank members.
+  addMember(SIM_BOT_ID, { rolePosition: 50 });
+  for (const mod of ['mod-1', 'mod-2']) addMember(mod, { staff: true, rolePosition: 10 });
   const client = {
     channels: {
       fetch: async (id: string) => (id === SIM_MOD_LOG_ID ? modLogChannel() : textChannel(id)),
@@ -353,14 +423,26 @@ const FULL_MOD = [
   PermissionFlagsBits.BanMembers,
 ];
 
+interface ReplyPayload {
+  content: string;
+  components?: unknown[];
+}
+
+/**
+ * A button click. `action` is the custom id's action part ("ban",
+ * "yes-ban", ...); `extra` appends more parts (the alert message id on a
+ * confirm prompt's buttons).
+ */
 export function makeButtonInteraction(
   action: string,
   incidentId: string,
   modId = 'mod-1',
-  perms: bigint[] = FULL_MOD
+  perms: bigint[] = FULL_MOD,
+  extra: string[] = []
 ) {
+  const alert = alertMessageOf(incidentId);
   const interaction = {
-    customId: `automod:${action}:${incidentId}`,
+    customId: ['automod', action, incidentId, ...extra].join(':'),
     memberPermissions: {
       has: (flag: bigint | bigint[]) =>
         (Array.isArray(flag) ? flag : [flag]).every((f) => perms.includes(f)),
@@ -372,18 +454,40 @@ export function makeButtonInteraction(
     deferred: false,
     replied: false,
     replies: [] as string[],
+    /** Full reply payloads (the confirm prompt carries buttons). */
+    replyPayloads: [] as ReplyPayload[],
     edits: [] as string[],
-    message: { components: [], embeds: [], edit: async () => null },
+    updates: [] as string[],
+    // The message the button sits on: the alert (or, for a confirm prompt's
+    // buttons, the ephemeral prompt, which the handler never edits directly).
+    message:
+      extra.length === 0 && alert
+        ? alert
+        : { id: 'ephemeral', components: [], embeds: [], edit: async () => null },
     async deferReply() {
       interaction.deferred = true;
     },
-    async reply(opts: { content: string }) {
+    async reply(opts: ReplyPayload) {
       interaction.replied = true;
       interaction.replies.push(opts.content);
+      interaction.replyPayloads.push({ ...opts, components: (opts.components ?? []).map(json) });
+    },
+    async update(opts: { content: string }) {
+      interaction.deferred = true;
+      interaction.updates.push(opts.content);
     },
     async editReply(opts: { content: string }) {
       interaction.edits.push(opts.content);
     },
   };
   return interaction;
+}
+
+/** Custom ids of the buttons on an interaction's (ephemeral) reply. */
+export function replyButtonIds(interaction: ReturnType<typeof makeButtonInteraction>): string[] {
+  return interaction.replyPayloads.flatMap((p) =>
+    (p.components ?? []).flatMap((row) =>
+      (row as { components: { custom_id: string }[] }).components.map((c) => c.custom_id)
+    )
+  );
 }

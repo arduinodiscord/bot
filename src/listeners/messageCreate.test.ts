@@ -16,10 +16,12 @@ import { __resetFlood } from '../utils/automod/flood';
 import { __resetCrosspost } from '../utils/automod/crosspost';
 import { __resetGlobalIndex } from '../utils/automod/globalIndex';
 import { __resetBlocklist, addToBlocklist } from '../utils/automod/blocklist';
-import { __resetIncidents } from '../utils/automod/incidents';
-import { __resetKeywords } from '../utils/automod/keywords';
+import { __resetIncidents, createIncident } from '../utils/automod/incidents';
+import { __resetKeywords, listLearnedKeywords } from '../utils/automod/keywords';
 import { perceptualHashes, __resetPhash } from '../utils/automod/phash';
 import { AUTO_ACTION_FIELD } from '../utils/automod/console';
+import { __resetRaidAlerts, __setRaidEditIntervalForTests, __flushRaidAlerts } from '../utils/automod/raidAlerts';
+import { parseAutomodCustomId } from '../interaction-handlers/spamModeration';
 import {
   resetWorld,
   world,
@@ -33,6 +35,7 @@ import {
   tierOf,
   incidentIdOf,
   makeButtonInteraction,
+  replyButtonIds,
   contentIdOf,
   type FakeMember,
   type PostOptions,
@@ -50,8 +53,23 @@ async function post(member: FakeMember, opts: PostOptions) {
 
 async function click(action: string, incidentId: string, modId = 'mod-1') {
   const interaction = makeButtonInteraction(action, incidentId, modId);
-  await handler.run(interaction as unknown as ButtonInteraction, { action, incidentId });
+  await handler.run(interaction as unknown as ButtonInteraction, parseAutomodCustomId(interaction.customId)!);
   return interaction;
+}
+
+/** Click the "Ban" on a confirm prompt. */
+async function confirmPrompt(prompt: ReturnType<typeof makeButtonInteraction>, modId = 'mod-1') {
+  const yes = replyButtonIds(prompt).find((id) => id.startsWith('automod:yes-'));
+  assert.ok(yes, 'the button asks for confirmation first');
+  const [, yesAction, id, ...extra] = yes!.split(':');
+  const interaction = makeButtonInteraction(yesAction, id, modId, undefined, extra);
+  await handler.run(interaction as unknown as ButtonInteraction, parseAutomodCustomId(interaction.customId)!);
+  return interaction;
+}
+
+/** Click a destructive button, then the "Ban" on its confirm prompt. */
+async function clickConfirmed(action: string, incidentId: string, modId = 'mod-1') {
+  return confirmPrompt(await click(action, incidentId, modId), modId);
 }
 
 const deletedIds = () => world.deletes.map((d) => d.messageId).sort();
@@ -71,6 +89,8 @@ beforeEach(async () => {
   __resetBlocklist();
   __resetIncidents();
   __resetKeywords();
+  __resetRaidAlerts();
+  __setRaidEditIntervalForTests(0);
   setSettingsForTests({ 'automod.learning.mode': 'auto' });
   resetWorld();
   raidA ??= await makeImage(11);
@@ -182,7 +202,7 @@ test('3: two regular members share an image with a text question -> medium, aler
   const alerts = imageAlerts();
   assert.equal(alerts.length, 1);
   assert.equal(tierOf(alerts[0]), 'MEDIUM');
-  assert.equal(field(alerts[0], AUTO_ACTION_FIELD), undefined, 'no auto-action on medium');
+  assert.match(field(alerts[0], AUTO_ACTION_FIELD)!, /Nothing yet/, 'no auto-action on medium');
   assert.equal(world.deletes.length, 0);
   assert.equal(world.timeouts.length, 0);
   assert.equal(world.bans.length, 0);
@@ -211,7 +231,7 @@ test('4: new member cross-posts screenshot + text: 2-3 channels -> medium alert 
   assert.match(field(last, AUTO_ACTION_FIELD)!, /✅ Deleted 4\/4/);
 });
 
-test('5: repeat spam inside the cooldown is still enforced; mod-log throttled except on escalation', async () => {
+test('5: repeat spam is still enforced; it updates the open alert instead of posting new ones', async () => {
   const a = addMember('a5');
   const b = addMember('b5');
   await post(a, { images: [raidA, raidB] });
@@ -220,21 +240,32 @@ test('5: repeat spam inside the cooldown is still enforced; mod-log throttled ex
   assert.equal(tierOf(imageAlerts().at(-1)!), 'HIGH');
   assert.equal(timedOut('b5').length, 1);
 
-  // Same user keeps going within the 30s cooldown: still high each time.
+  // Same user keeps going: still high each time.
   const m3 = await post(b, { images: [raidA, raidB] });
   const m4 = await post(b, { images: [raidA, raidB] });
   assert.equal(timedOut('b5').length, 3, 'each high message re-applies the timeout');
   assert.ok(deletedIds().includes(m3.id) && deletedIds().includes(m4.id), 'each repeat is deleted');
-  assert.equal(imageAlerts().length, alertsAfterHigh, 'same-tier repeats are throttled');
-  assert.ok(world.logs.some((l) => l.level === 'info' && String(l.args[0]).includes('suppressed by cooldown')));
+  assert.equal(imageAlerts().length, alertsAfterHigh, 'repeats update the open alert');
+  assert.equal(field(imageAlerts().at(-1)!, 'Messages'), '4');
 
-  // Escalation: the image is now a confirmed scam -> critical breaks through.
+  // Escalation: the image is now a confirmed scam -> the alert turns critical.
   await addToBlocklist([contentIdOf(raidA)], [], 'mod', 'test', 'scam');
   const m5 = await post(b, { images: [raidA, raidB] });
-  assert.equal(imageAlerts().length, alertsAfterHigh + 1, 'escalation to critical is alerted');
+  assert.equal(imageAlerts().length, alertsAfterHigh);
   assert.equal(tierOf(imageAlerts().at(-1)!), 'CRITICAL');
+  assert.match(field(imageAlerts().at(-1)!, AUTO_ACTION_FIELD)!, /✅ Banned/);
   assert.ok(world.bans.some((x) => x.userId === 'b5'));
   assert.ok(deletedIds().includes(m5.id));
+});
+
+test('5b: a lower-tier alert for a different image from the same user is held back by the cooldown', async () => {
+  await post(addMember('a5b'), { images: [raidA, raidB] });
+  const b = addMember('b5b');
+  await post(b, { images: [raidA, raidB] });
+  const alerts = imageAlerts().length;
+  await post(b, { images: [diagram, screenshot], channelId: 'elsewhere' });
+  assert.equal(imageAlerts().length, alerts);
+  assert.ok(world.logs.some((l) => l.level === 'info' && String(l.args[0]).includes('suppressed by cooldown')));
 });
 
 test('6: after "Confirm scam", a new account posting the same image is auto-banned (critical)', async () => {
@@ -244,7 +275,7 @@ test('6: after "Confirm scam", a new account posting the same image is auto-bann
   await post(b, { images: [raidA, raidB] });
   const incidentId = incidentIdOf(imageAlerts().at(-1)!);
 
-  const i = await click('confirmscam', incidentId);
+  const i = await clickConfirmed('confirmscam', incidentId);
   assert.match(i.edits.at(-1)!, /Confirmed scam\. Banned 2\/2/);
   const bansBefore = world.bans.length;
 
@@ -289,11 +320,13 @@ test('8: timeout fails (member not moderatable) -> alert reports "Timeout FAILED
 test('9: mod-log send throws -> listener does not throw; error logged with the auto-action', async () => {
   const a = addMember('a9');
   const b = addMember('b9');
-  await post(a, { images: [raidA, raidB] });
   world.failModLog = true;
+  await post(a, { images: [raidA, raidB] });
   await assert.doesNotReject(post(b, { images: [raidA, raidB] }));
   assert.equal(timedOut('b9').length, 1, 'enforcement still happened');
-  const err = world.logs.find((l) => l.level === 'error' && String(l.args[0]).includes('posting alert to mod log failed'));
+  const err = world.logs.find(
+    (l) => l.level === 'error' && String(l.args[0]).includes('posting alert to mod log failed') && String(l.args[0]).includes('for b9')
+  );
   assert.ok(err, 'failure is logged');
   assert.match(String(err!.args[0]), /auto-action: .*"timedOut":true/);
 });
@@ -328,14 +361,29 @@ test('11: two moderators click the same button concurrently -> the action runs o
   await post(b, { images: [raidA, raidB] });
   const incidentId = incidentIdOf(imageAlerts().at(-1)!);
 
-  const [i1, i2] = await Promise.all([
-    click('ban', incidentId, 'mod-1'),
-    click('ban', incidentId, 'mod-2'),
-  ]);
+  // Both open the confirm prompt, then both confirm at the same moment.
+  const [p1, p2] = await Promise.all([click('ban', incidentId, 'mod-1'), click('ban', incidentId, 'mod-2')]);
+  assert.equal(world.bans.length, 0, 'the first click only asks');
+  const [i1, i2] = await Promise.all([confirmPrompt(p1, 'mod-1'), confirmPrompt(p2, 'mod-2')]);
   assert.equal(world.bans.filter((x) => x.userId === 'b11').length, 1);
   assert.equal(i1.edits.length + i2.edits.length, 1, 'one moderator gets the result');
-  assert.equal(i1.replies.length + i2.replies.length, 1, 'the other is told it was already actioned');
-  assert.match([...i1.replies, ...i2.replies][0], /already been handled/);
+  assert.match([...i1.updates, ...i2.updates].join('\n'), /already been handled/, 'the other is told it was already actioned');
+});
+
+test('11b: Cancel on the confirm prompt does nothing', async () => {
+  await post(addMember('a11b'), { images: [raidA, raidB] });
+  await post(addMember('b11b'), { images: [raidA, raidB] });
+  const incidentId = incidentIdOf(imageAlerts().at(-1)!);
+  const prompt = await click('confirmscam', incidentId);
+  assert.match(prompt.replies[0], /Ban 2 accounts, delete .* blocklist the image as a scam\?/);
+  const cancel = replyButtonIds(prompt).find((id) => id.startsWith('automod:cancel:'))!;
+  const i = makeButtonInteraction('cancel', cancel.split(':')[2]);
+  await handler.run(i as unknown as ButtonInteraction, parseAutomodCustomId(i.customId)!);
+  assert.match(i.updates[0], /Cancelled/);
+  assert.equal(world.bans.length, 0);
+  // The alert is still open: confirming later works.
+  await clickConfirmed('confirmscam', incidentId);
+  assert.equal(world.bans.length, 2);
 });
 
 test('12: learning mode: a single image-only 2-image post from an established account -> low learning alert, no action', async () => {
@@ -344,7 +392,7 @@ test('12: learning mode: a single image-only 2-image post from an established ac
   assert.equal(alerts.length, 1);
   assert.equal(tierOf(alerts[0]), 'LOW');
   assert.ok(field(alerts[0], 'Learning mode'), 'alert explains it is a learning-mode hit');
-  assert.equal(field(alerts[0], AUTO_ACTION_FIELD), undefined);
+  assert.match(field(alerts[0], AUTO_ACTION_FIELD)!, /Nothing yet/);
   assert.equal(world.deletes.length, 0);
   assert.equal(world.timeouts.length, 0);
   assert.equal(world.bans.length, 0);
@@ -356,7 +404,7 @@ test('S1: an image forged to match a confirmed scam image\'s metadata is NOT ban
   // Confirm a real scam raid.
   await post(addMember('s1a'), { images: [raidA, raidB] });
   await post(addMember('s1b'), { images: [raidA, raidB] });
-  await click('confirmscam', incidentIdOf(imageAlerts().at(-1)!));
+  await clickConfirmed('confirmscam', incidentIdOf(imageAlerts().at(-1)!));
   const bans = world.bans.length;
 
   // An innocent image padded to the scam file's exact type, size and dimensions.
@@ -388,7 +436,7 @@ test('S3: reposting a member\'s image does not delete their post or get them ban
   assert.ok(!deletedIds().includes(a.id), "Alice's message is left alone");
   assert.ok(timedOut('mallory').length === 1 && timedOut('alice').length === 0);
 
-  await click('confirmscam', incidentIdOf(last));
+  await clickConfirmed('confirmscam', incidentIdOf(last));
   assert.ok(world.bans.some((b) => b.userId === 'mallory'));
   assert.ok(!world.bans.some((b) => b.userId === 'alice'), 'a member who posted with text is not bulk-banned');
 });
@@ -459,4 +507,197 @@ test('R5: forwarded scam images are checked like posted ones', async () => {
   fwd.messageSnapshots = new Map([['snap', { attachments: inner.attachments, content: '' }]]);
   await listener.run(fwd as unknown as Message);
   assert.ok(world.bans.some((b) => b.userId === 'forwarder'));
+});
+
+test('R6: a confirmed scam image hidden as the 5th attachment is still matched', async () => {
+  await addToBlocklist([contentIdOf(raidA)], [], 'mod', 'test', 'scam');
+  const fillers = await Promise.all([41, 42, 43, 44].map((seed) => makeImage(seed)));
+  const m = await post(addNewMember('fifth'), { images: [...fillers, raidA], channelId: 'general' });
+  assert.ok(world.bans.some((b) => b.userId === 'fifth'), 'the 5th image is fingerprinted and auto-bans');
+  assert.ok(deletedIds().includes(m.id));
+  assert.equal(tierOf(imageAlerts().at(-1)!), 'CRITICAL');
+});
+
+// ------------------------------------------------------------- alert console
+
+/** Every button on an alert. */
+const buttonsOf = (payload: (typeof world.alerts)[number]) =>
+  (payload.components ?? []).flatMap((row) => {
+    const r = row as { toJSON?: () => unknown };
+    const json = (r.toJSON ? r.toJSON() : row) as { components: { custom_id: string; label: string }[] };
+    return json.components;
+  });
+
+const floodAlerts = () => world.alerts.filter((a) => /flooding/.test(alertText(a)));
+
+/** Names of an alert's embed fields, joined (for "Accounts (N)"). */
+const fieldNames = (payload: (typeof world.alerts)[number]) =>
+  JSON.stringify((JSON.parse(alertText(payload)) as { fields: { name: string }[] }).fields.map((f) => f.name));
+
+test('T1: a flood alert has only text buttons and no image wording', async () => {
+  const f = addMember('flooder');
+  for (let i = 0; i < 5; i++) await post(f, { content: `spam ${i}`, channelId: 'general' });
+  const alert = floodAlerts().at(-1)!;
+  assert.ok(alert, 'flood alert posted');
+  const actions = buttonsOf(alert).map((b) => b.custom_id.split(':')[1]);
+  assert.deepEqual(actions, ['timeout', 'delete', 'ban', 'dismiss']);
+  const text = alertText(alert) + JSON.stringify(buttonsOf(alert));
+  assert.doesNotMatch(text, /scam|blocklist|image/i);
+});
+
+test('T2: forged or old image-only buttons on a text alert are refused', async () => {
+  const f = addMember('flooder2');
+  for (let i = 0; i < 5; i++) await post(f, { content: `spam ${i}`, channelId: 'general' });
+  const id = buttonsOf(floodAlerts().at(-1)!)[0].custom_id.split(':')[2];
+  for (const action of ['confirmscam', 'confirm']) {
+    const i = await click(action, id);
+    assert.match(i.replies[0], /only for image alerts/);
+  }
+  assert.equal(world.bans.length + world.timeouts.length, 0);
+  // The alert is untouched and still works.
+  const ban = await clickConfirmed('ban', id);
+  assert.match(ban.edits.at(-1)!, /Banned the user/);
+  assert.deepEqual(world.bans.map((b) => b.userId), ['flooder2']);
+});
+
+test('T3: alerts are short: no button essay, plain confidence, footer points at the guide', async () => {
+  await post(addMember('t3a'), { images: [raidA, raidB] });
+  await post(addMember('t3b'), { images: [raidA, raidB] });
+  const alert = imageAlerts().at(-1)!;
+  const text = alertText(alert);
+  assert.doesNotMatch(text, /What the .*buttons do/);
+  assert.match(field(alert, 'Confidence')!, /^HIGH \(\d+\/100\): very likely spam/);
+  assert.match(text, /\/automod guide/);
+  for (const b of buttonsOf(alert)) assert.ok(b.label.length <= 80);
+});
+
+test('G1: a 30-account raid is one alert that keeps updating; Scam bans up to 25 raiders', async () => {
+  for (let i = 0; i < 30; i++) await post(addNewMember(`raid${i}`), { images: [raidA, raidB], channelId: `c${i}` });
+  await __flushRaidAlerts();
+  const alerts = imageAlerts();
+  assert.equal(alerts.length, 1, 'one alert for the whole raid');
+  assert.ok(world.alertEdits.length > 0, 'the alert was edited as raiders joined');
+  const alert = alerts[0];
+  assert.equal(tierOf(alert), 'HIGH');
+  assert.match(fieldNames(alert), /Accounts \(30\)/);
+  assert.match(field(alert, AUTO_ACTION_FIELD)!, /✅ Timed out 29 accounts/);
+  assert.match(field(alert, 'Channels')!, /\+20 more/);
+
+  // The buttons still carry the first incident's id and act on the merged raid.
+  const id = incidentIdOf(alert);
+  const prompt = await click('confirmscam', id);
+  assert.match(prompt.replies[0], /Ban 25 accounts/);
+  const done = await confirmPrompt(prompt);
+  assert.match(done.edits.at(-1)!, /Banned 25\/25 account\(s\)/);
+  assert.equal(new Set(world.bans.map((b) => b.userId)).size, 25);
+  assert.match(field(imageAlerts()[0], 'Resolution')!, /Confirmed scam/);
+
+  // After a moderator acted, the next raider starts a new alert.
+  await post(addNewMember('late'), { images: [raidA, raidB], channelId: 'late' });
+  assert.equal(imageAlerts().length, 2);
+});
+
+test('G2: edits are rate limited and coalesced, and end up complete', async () => {
+  __setRaidEditIntervalForTests(150);
+  for (let i = 0; i < 6; i++) await post(addNewMember(`rl${i}`), { images: [raidA, raidB], channelId: `c${i}` });
+  assert.equal(imageAlerts().length, 1);
+  assert.ok(world.alertEdits.length <= 1, `at most one edit inside the interval (got ${world.alertEdits.length})`);
+  await new Promise((r) => setTimeout(r, 250));
+  await __flushRaidAlerts();
+  assert.ok(world.alertEdits.length <= 2);
+  assert.match(fieldNames(imageAlerts()[0]), /Accounts \(6\)/);
+});
+
+test('G3: members who posted the image with text are listed but never bulk-banned from a grouped alert', async () => {
+  const [a, b, c, d] = ['g1', 'g2', 'g3', 'g4'].map((id) => addMember(id));
+  await post(a, { images: [diagram], content: QUESTION, channelId: 'c1' });
+  await post(b, { images: [diagram], content: 'Same problem here, any ideas how to fix this?', channelId: 'c2' });
+  await post(c, { images: [diagram], content: 'Has anyone seen this before? It keeps happening', channelId: 'c3' });
+  await post(d, { images: [diagram], content: 'Same here, my board does this too', channelId: 'c4' });
+  assert.equal(imageAlerts().length, 1);
+  await clickConfirmed('ban', incidentIdOf(imageAlerts()[0]));
+  const banned = world.bans.map((x) => x.userId).sort();
+  // g2 is the alert's own user and g4 was timed out by the bot (high); g3 only shared it.
+  assert.deepEqual(banned, ['g2', 'g4']);
+});
+
+test('G4: "Not spam" on a grouped alert lifts every automatic timeout', async () => {
+  for (let i = 0; i < 4; i++) await post(addNewMember(`ns${i}`), { images: [raidA, raidB], channelId: `c${i}` });
+  const i = await click('dismiss', incidentIdOf(imageAlerts()[0]));
+  const lifted = world.timeouts.filter((t) => t.duration === null).map((t) => t.userId).sort();
+  assert.deepEqual(lifted, ['ns1', 'ns2', 'ns3']);
+  assert.match(i.edits.at(-1)!, /Lifted the automatic timeouts \(3\)/);
+});
+
+test('K1: "Not spam" on a wrongly confirmed scam image unlearns the words its confirmation taught', async () => {
+  // An alert whose image text was read (OCR is off in the simulation).
+  const incident = createIncident({
+    userId: 'k1',
+    guildId: world.guild.id,
+    level: 'cluster',
+    reason: 'test',
+    messages: [],
+    contentIds: [contentIdOf(diagram)],
+    hashes: [],
+    tier: 'high',
+    ocrText: 'Claim your zzbonus reward withdraw instantly',
+  });
+  addMember('k1');
+  const confirmed = await clickConfirmed('confirmscam', incident.id);
+  assert.match(confirmed.edits.at(-1)!, /its text was added to the scam filter/);
+  assert.ok(listLearnedKeywords().some((k) => k.keyword === 'zzbonus'));
+
+  // The image comes back, is auto-banned, and a moderator says it was a mistake.
+  await post(addNewMember('k1b'), { images: [diagram] });
+  const i = await click('dismiss', incidentIdOf(imageAlerts().at(-1)!));
+  assert.match(i.edits.at(-1)!, /Unlearned \d+ scam word/);
+  assert.ok(!listLearnedKeywords().some((k) => k.keyword === 'zzbonus'));
+});
+
+test('G5: raiders posting at the same moment still share one alert', async () => {
+  const raiders = Array.from({ length: 8 }, (_, i) => addNewMember(`sim${i}`));
+  await Promise.all(raiders.map((r, i) => post(r, { images: [raidA, raidB], channelId: `c${i}` })));
+  await __flushRaidAlerts();
+  assert.equal(imageAlerts().length, 1);
+  assert.match(fieldNames(imageAlerts()[0]), /Accounts \(8\)/);
+});
+
+// ------------------------------------------------------------- role hierarchy
+
+test('H1: a moderator who does not outrank the alert user is refused, ephemerally, before anything happens', async () => {
+  // The alert's own user has the same rank as mod-1.
+  await post(addMember('h1a', { rolePosition: 10 }), { images: [raidA, raidB] });
+  await post(addMember('h1b'), { images: [raidA, raidB] });
+  const id = incidentIdOf(imageAlerts().at(-1)!);
+  const timeoutsBefore = world.timeouts.length;
+  for (const action of ['timeout', 'ban', 'confirm', 'confirmscam']) {
+    const i = await click(action, id);
+    assert.match(i.replies[0], /^Not done: .*equal to or above yours/, action);
+    assert.equal(replyButtonIds(i).length, 0, `${action}: no confirm prompt`);
+  }
+  assert.equal(world.bans.length, 0);
+  assert.equal(world.timeouts.length, timeoutsBefore);
+  // The alert stays open for a senior moderator; Delete needs no rank.
+  const del = await click('delete', id);
+  assert.match(del.edits.at(-1)!, /Deleted/);
+});
+
+test('H2: Scam on a raid alert skips raid accounts the moderator does not outrank, and says so', async () => {
+  await post(addNewMember('h2a'), { images: [raidA, raidB], channelId: 'c1' });
+  await post(addNewMember('h2b', { rolePosition: 20 }), { images: [raidA, raidB], channelId: 'c2' });
+  await post(addNewMember('h2c'), { images: [raidA, raidB], channelId: 'c3' });
+  assert.equal(imageAlerts().length, 1);
+  const done = await clickConfirmed('confirmscam', incidentIdOf(imageAlerts()[0]));
+  assert.match(done.edits.at(-1)!, /Banned 2\/2 account\(s\).*Skipped 1 account/);
+  assert.deepEqual(world.bans.map((b) => b.userId).sort(), ['h2a', 'h2c']);
+});
+
+test('H3: a user who already left the server can still be banned from an alert', async () => {
+  await post(addMember('h3a'), { images: [raidA, raidB] });
+  await post(addMember('h3b'), { images: [raidA, raidB] });
+  const id = incidentIdOf(imageAlerts().at(-1)!);
+  world.members.delete('h3b');
+  world.members.delete('h3a');
+  const done = await clickConfirmed('ban', id);
+  assert.match(done.edits.at(-1)!, /Banned 2\/2 accounts/);
 });
