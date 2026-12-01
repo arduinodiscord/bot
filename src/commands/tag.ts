@@ -130,6 +130,12 @@ export class TagCommand extends Command {
         content: 'The bot-commands channel is unavailable.',
       });
 
+    // Posted by the bot, not as a reply, so say who asked for it when it's
+    // aimed at someone else. allowedMentions above means only the target is
+    // pinged, never the requester.
+    if (user && user.id !== interaction.user.id)
+      message.content = `${message.content ?? ''}\nRequested by <@${interaction.user.id}>`;
+
     try {
       await botCommandsChannel.send(message);
     } catch (error) {
