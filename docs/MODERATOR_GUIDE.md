@@ -114,7 +114,7 @@ Access follows the server's roles. Each level can do everything the levels above
 
 The server owner and Administrator always count as managers. The roles for each level are set in `/settings` (`roles.*`). Until a level has roles set, the matching Discord permission stands in: Manage Messages for helper, Ban Members for moderator, Manage Server for manager.
 
-`/settings view`, `get`, `set`, `reset` and `history` show and change settings. Every change is posted to the action log. Changing the `roles.*` settings needs Manage Server. `/automod status` shows which text rules are on; `/automod filter` edits the banned-word list, website denylist and allowed invites.
+`/settings menu` is the easy way in: pick a section, pick a setting, and change it with a role or channel picker, on/off buttons, a dropdown or a short form. No setting names to remember. `/settings view`, `get`, `set`, `reset` and `history` do the same by name. Every change is posted to the action log. Changing the `roles.*` settings needs Manage Server. `/automod status` shows which text rules are on; `/automod filter` edits the banned-word list, website denylist and allowed invites.
 
 ## Getting help
 

@@ -1,4 +1,5 @@
 import { InteractionHandler, InteractionHandlerTypes } from '@sapphire/framework';
+import { factsOfInteraction } from '../utils/interactionRoles';
 import { MessageFlags, type ButtonInteraction } from 'discord.js';
 import { isHomeGuild } from '../utils/homeGuild';
 import {
@@ -6,7 +7,6 @@ import {
   NOT_A_MANAGER,
   VIEW_BUTTON_PREFIX,
   canUseSettings,
-  interactionFacts,
   viewReply,
 } from '../utils/settingsCommand';
 
@@ -25,7 +25,7 @@ export class SettingsViewHandler extends InteractionHandler {
   }
 
   public async run(interaction: ButtonInteraction, { category, page }: { category: string | undefined; page: number }) {
-    const facts = interactionFacts(interaction);
+    const facts = factsOfInteraction(interaction);
     if (!facts || !canUseSettings(facts))
       return interaction.reply({ content: NOT_A_MANAGER, flags: MessageFlags.Ephemeral });
     return interaction.update(viewReply(category, page));

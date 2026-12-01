@@ -273,6 +273,13 @@ manager-role holders. `@everyone` is refused in the `roles.*` settings, and
 the role-select buttons refuse to hand out any role that carries moderation
 or admin permissions.
 
+### The settings menu
+
+`/settings menu` opens a menu: pick a section, then a setting, and change it
+with the control that fits (role or channel picker, on/off buttons, a
+dropdown, or a short form). Every change shows old and new values and is
+posted to the action log. `/settings set key value` does the same by name.
+
 ### Roles
 
 Access is role based. The levels, lowest first; each includes the ones below it:

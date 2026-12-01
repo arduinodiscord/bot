@@ -6,14 +6,13 @@ import {
   type AutocompleteInteraction,
   type ChatInputCommandInteraction,
 } from 'discord.js';
-import { config } from '../utils/config';
 import { isHomeGuild } from '../utils/homeGuild';
-import { sendToLogChannel } from '../utils/modlog/discord';
 import type { MemberFacts } from '../utils/roles';
 import { settingsWritable, withSettingsRepo } from '../utils/settings/botRepo';
-import { SETTING_KEYS, getDef, isSettingKey, keyMatches, type SettingKey } from '../utils/settings/registry';
-import { relationProblems } from '../utils/settings/relations';
-import type { AppliedChange, PendingChange } from '../utils/settings/repo';
+import { SETTING_KEYS, isSettingKey, keyMatches, type SettingKey } from '../utils/settings/registry';
+import { applySettingChange } from '../utils/settingsApply';
+import { homeView } from '../utils/settingsPanel';
+import { factsOfInteraction } from '../utils/interactionRoles';
 import { getSetting, settingsStore } from '../utils/settings/store';
 import {
   CATEGORIES,
@@ -21,17 +20,11 @@ import {
   buildGetEmbed,
   buildHistoryEmbed,
   canUseSettings,
-  changeRefusal,
-  changeText,
-  interactionFacts,
   keyChoices,
-  parseSettingInput,
   valueChoices,
   viewReply,
 } from '../utils/settingsCommand';
 
-const NO_DATABASE = "Settings can't be changed: the bot has no database configured.";
-const RESTART_NOTE = 'This only takes effect after the bot restarts.';
 
 /**
  * /settings: lets community managers view and change the bot's settings
@@ -60,6 +53,9 @@ export class SettingsCommand extends Command {
         .setContexts(InteractionContextType.Guild)
           // Shown to staff (Manage Messages); the manager level is checked at run time.
           .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
+        .addSubcommand((sub) =>
+          sub.setName('menu').setDescription('Browse and change settings with menus (no keys needed)')
+        )
         .addSubcommand((sub) =>
           sub
             .setName('view')
@@ -114,7 +110,7 @@ export class SettingsCommand extends Command {
   }
 
   public override async autocompleteRun(interaction: AutocompleteInteraction) {
-    const facts = interactionFacts(interaction);
+    const facts = factsOfInteraction(interaction);
     if (!isHomeGuild(interaction.guildId) || !facts || !canUseSettings(facts))
       return interaction.respond([]).catch(() => undefined);
     const focused = interaction.options.getFocused(true);
@@ -133,11 +129,14 @@ export class SettingsCommand extends Command {
   }
 
   public override async chatInputRun(interaction: Command.ChatInputCommandInteraction) {
-    const facts = interactionFacts(interaction);
+    // factsOfInteraction also knows the server owner (always a manager).
+    const facts = factsOfInteraction(interaction);
     if (!interaction.guildId || !facts) return this.reply(interaction, 'This only works in the server.');
     if (!canUseSettings(facts)) return this.reply(interaction, NOT_A_MANAGER);
 
     switch (interaction.options.getSubcommand(true)) {
+      case 'menu':
+        return interaction.reply({ ...homeView(), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
       case 'view': {
         const category = interaction.options.getString('category') ?? undefined;
         return interaction.reply({ ...viewReply(category, 0), flags: MessageFlags.Ephemeral });
@@ -182,46 +181,15 @@ export class SettingsCommand extends Command {
   private async change(interaction: ChatInputCommandInteraction, facts: MemberFacts, reset: boolean) {
     const key = this.requireKey(interaction);
     if (!key) return this.reply(interaction, 'Unknown setting. Pick one from the list.');
-    const refusal = changeRefusal(key, facts);
-    if (refusal) return this.reply(interaction, refusal);
-    if (!settingsWritable()) return this.reply(interaction, NO_DATABASE);
-
-    let change: PendingChange = { key, value: undefined };
-    if (!reset) {
-      const parsed = parseSettingInput(key, interaction.options.getString('value', true), interaction.guildId!);
-      if (!parsed.ok) return this.reply(interaction, `Not saved: ${parsed.error}.`);
-      change = { key, value: parsed.value };
-    }
-
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    let applied: AppliedChange[];
-    try {
-      const result = await withSettingsRepo(async (repo): Promise<{ problems: string[] } | { applied: AppliedChange[] }> => {
-        const stored = new Map((await repo.load()).map((r) => [r.key, r.value]));
-        const problems = relationProblems(stored, [change]);
-        if (problems.length > 0) return { problems };
-        return { applied: await repo.apply([change], interaction.user.id, 'discord') };
-      });
-      if ('problems' in result) return this.reply(interaction, `Not saved: ${result.problems.join('; ')}.`);
-      applied = result.applied;
-    } catch (error) {
-      this.container.logger.error(`/settings: saving ${key} failed:`, error);
-      return this.reply(interaction, 'Not saved: the database write failed. Check the bot logs.');
-    }
-
-    if (applied.length === 0)
-      return this.reply(interaction, `\`${key}\` is already ${reset ? 'the default' : 'set to that'}. Nothing changed.`);
-
-    const { from, to } = changeText(applied[0]);
-    const restart = getDef(key).restart ? `\n${RESTART_NOTE}` : '';
-    await this.reply(interaction, `\`${key}\`: ${from} → ${to}${restart}`);
-    const { from: logFrom, to: logTo } = changeText(applied[0], 400);
-    return sendToLogChannel(config.modActionLogChannelId, {
-      content: `Settings: <@${interaction.user.id}> changed \`${key}\`: ${logFrom} → ${logTo}${
-        getDef(key).restart ? ' (needs a restart)' : ''
-      }`,
-      allowedMentions: { parse: [] },
+    const result = await applySettingChange({
+      key,
+      raw: reset ? undefined : interaction.options.getString('value', true),
+      facts,
+      userId: interaction.user.id,
+      guildId: interaction.guildId!,
     });
+    return this.reply(interaction, `\`${key}\`: ${result.message}`);
   }
 
   private async history(interaction: ChatInputCommandInteraction) {

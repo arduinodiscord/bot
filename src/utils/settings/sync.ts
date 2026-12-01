@@ -111,6 +111,15 @@ function connect(): Promise<boolean> {
   return connecting;
 }
 
+/**
+ * Reload now (after a change made from inside the bot), so the next read
+ * already sees it instead of waiting for the NOTIFY round trip. Safe to call
+ * without a connection: it then does nothing.
+ */
+export async function reloadSettingsNow(): Promise<void> {
+  if (client) await reload();
+}
+
 /** Warn about settings still present as environment variables: they are ignored now. */
 function warnLegacyEnv(env: NodeJS.ProcessEnv): void {
   const legacy = Object.keys(env).filter((name) => ENV_TO_KEY.has(name) && env[name]?.trim());
