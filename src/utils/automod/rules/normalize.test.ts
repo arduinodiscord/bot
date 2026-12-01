@@ -70,3 +70,14 @@ test('the duplicate key folds lookalikes and whitespace', () => {
   assert.equal(duplicateKey('Hello  World'), duplicateKey('hеllo world')); // Cyrillic е
   assert.notEqual(duplicateKey('hello world'), duplicateKey('hello there'));
 });
+
+test('code-like text never builds a banned word', () => {
+  const ass = [compileWord('ass', 'word')!];
+  assert.equal(matchWords('int a = 5; s = 5;', ass), null);
+  assert.equal(matchWords('a = 1; s = 2; s = 3;', ass), null);
+  assert.equal(matchWords('x = 4 * 5 + 5', [compileWord('ass', 'substring')!]), null);
+  // Leet only applies to tokens with a letter, and spaced letters still join.
+  assert.ok(matchWords('a55', ass));
+  assert.ok(matchWords('a s s', ass));
+  assert.ok(matchWords('a - s - s', ass));
+});

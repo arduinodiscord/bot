@@ -1,6 +1,6 @@
 import { automodRulesConfig, type AutomodRuleId } from '../../config';
 import { getBlockedDomains, getCompiledWords } from '../filters';
-import { countEmoji, countMentions, isExcessiveCaps, isZalgo, mentionsEveryone } from './content';
+import { countEmoji, countMentions, isExcessiveCaps, isZalgo, mentionsEveryone, stripCode } from './content';
 import { recordForDuplicates } from './duplicates';
 import { findForeignInvite, type InviteContext } from './invites';
 import { isProtectedHost } from './domains';
@@ -178,7 +178,8 @@ export async function evaluateMessage(content: string, options: EvaluateOptions 
 
   // --- Banned words ---
   if (enabled('words')) {
-    const word = matchWords(content, getCompiledWords());
+    // Code is not judged: identifiers and numbers in a sketch aren't words.
+    const word = matchWords(stripCode(content), getCompiledWords());
     if (word) return { rule: 'words', detail: `Matched \`${word.source}\` (${word.mode})` };
   }
 

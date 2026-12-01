@@ -148,6 +148,14 @@ test('banned words (empty by default) apply once listed', async () => {
   assert.equal(await ruleOf('you are a mupp3t'), 'words');
 });
 
+test('banned words ignore code blocks and inline code', async () => {
+  await addFilters('word', ['muppet', 'ass'], 'mod');
+  assert.equal(await ruleOf('```cpp\nint muppet = 5;\n```'), null);
+  assert.equal(await ruleOf('my variable `muppet` is wrong'), null);
+  assert.equal(await ruleOf('int a = 5; s = 5; s = 6;'), null);
+  assert.equal(await ruleOf('```\ncode\n``` you muppet'), 'words');
+});
+
 test('headings, long pastes and blank lines are never acted on', async () => {
   assert.equal(await ruleOf('# PLEASE HELP'), null);
   const paste = Array.from({ length: 60 }, (_, i) => `line ${i} of my error log`).join('\n');
