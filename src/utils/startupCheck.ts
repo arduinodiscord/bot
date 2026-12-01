@@ -90,6 +90,13 @@ export async function runStartupCheck(client: Client<true>): Promise<number> {
   }
   await guild.members.fetchMe().catch(() => null);
 
+  // Without it, bans/kicks/timeouts done with Discord's own UI never reach
+  // /warnings or the mod-action log (src/listeners/auditLogModeration.ts).
+  if (guild.members.me && !guild.members.me.permissions.has(P.ViewAuditLog))
+    problems.push(
+      "missing ViewAuditLog: bans, kicks and timeouts done with Discord's own tools won't be recorded"
+    );
+
   const checkChannel = async (
     label: string,
     id: string,

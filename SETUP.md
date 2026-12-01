@@ -14,7 +14,7 @@ Step-by-step deployment on a Dockge server.
      - **Server Members Intent** (join/leave and member-update logs, join-raid detection, new-member detection)
      - **Message Content Intent** (tag suggestions, automod, the message edit/delete log, help-post detection)
    - Leave **Presence Intent** off — the bot does not use it.
-   - The bot also uses the non-privileged **Auto Moderation Execution** (Discord AutoMod hits feed the automod Spam rule) and **Direct Messages** (modmail) intents; these need no toggle.
+   - The bot also uses the non-privileged **Auto Moderation Execution** (Discord AutoMod hits feed the automod Spam rule), **Direct Messages** (modmail) and **Guild Moderation** (audit log events, so bans, kicks and timeouts done with Discord's own tools are recorded) intents; these need no toggle.
 4. In the left sidebar → **OAuth2 → URL Generator**:
    - Scopes: `bot`, `applications.commands`
    - Bot permissions:
@@ -28,13 +28,14 @@ Step-by-step deployment on a Dockge server.
      - `Moderate Members` (timeouts), `Kick Members` (`/kick`, spam-violation and join-raid kicks), `Ban Members` (`/ban`, `/unban`, console ban buttons)
      - `Manage Server` (invite lookup for join-source tracking, Discord AutoMod events, raising the verification level during a join raid)
      - `Manage Roles` (the role-select buttons add/remove opt-in roles)
+     - `View Audit Log` (records bans, kicks and timeouts done with Discord's own tools in `/warnings` and the mod-action log)
    - Copy the generated URL, paste it in a browser, and invite the bot to your server.
    - Drag the bot's role **above** the member roles it must be able to time out, kick or ban, and above the opt-in roles it toggles.
 
-   Instead of the URL generator you can fill in this template (Application ID is on the app's **General Information** page). `1460557442150` is exactly the permission list above:
+   Instead of the URL generator you can fill in this template (Application ID is on the app's **General Information** page). `1460557442278` is exactly the permission list above:
 
    ```
-   https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot+applications.commands&permissions=1460557442150
+   https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot+applications.commands&permissions=1460557442278
    ```
 
    Re-inviting an already-present bot with this URL updates its managed role's permissions without kicking it.
@@ -174,6 +175,7 @@ The **startup check** verifies the configuration against the live server and log
 - `Startup check: <VAR> <id> not found in <guild>` — a configured channel ID is wrong or the bot can't see it.
 - `Startup check: <VAR> #channel: missing ...` / `help channel #...: missing ...` — the bot lacks a channel permission there.
 - `Startup check: automod guild permissions missing: ...` — Manage Messages / Moderate Members / Ban Members / Kick Members / Manage Server not granted.
+- `Startup check: missing ViewAuditLog: ...` — the bot can't read the audit log, so bans, kicks and timeouts done with Discord's own tools are not recorded.
 - `Startup check: bot's highest role (...) is at the bottom of the role list` — move the bot's role up so it can time out/kick/ban.
 - `Automod: MOD_LOG_CHANNEL_ID is not set — ALL spam detection is disabled` — set it.
 - `Modmail: ...` — modmail logs whether it is enabled (it needs its channel **and** the database) and any missing permission in the modmail and modmail-log channels.
@@ -227,7 +229,7 @@ For example, promoting from a beta/test application to the production one, or vi
 
 1. **Stop the old instance** (`docker compose stop bot` in its stack directory) so two bots never act on the same messages.
 2. On the **new** application's **Bot** page, enable the **Server Members** and **Message Content** privileged intents (section 1). Without them the bot logs in but automod, tags and join logging silently see nothing.
-3. **Invite** the new bot with the permissions URL from section 1 (`permissions=1460557442150`, `client_id` = the new Application ID).
+3. **Invite** the new bot with the permissions URL from section 1 (`permissions=1460557442278`, `client_id` = the new Application ID).
 4. **Recreate channel permission overwrites** for the new bot's role wherever the old bot had them: the mod-log channel (View, Send, Embed Links, Attach Files), the other log and modmail channels (see the staff-channel table in section 2), help channels (View, Send Messages in Threads, Manage Threads), the bot-commands channel, and any private/staff channels it must read. Overwrites are per role, so none carry over.
 5. In **Server Settings → Roles**, drag the new bot's role **above** the member roles it must time out/kick/ban and the opt-in roles it toggles.
 6. **Kick the old (beta) bot** from the server. Otherwise both sets of slash commands show up in `/` and members pick the wrong one.
