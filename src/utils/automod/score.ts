@@ -19,6 +19,8 @@ export interface Signals {
   /** Images with no text, or only a short caption (no question): the raid shape. */
   raidShaped: boolean;
   burst: boolean;
+  /** The images were added by editing the message after it was sent. */
+  addedByEdit?: boolean;
 }
 
 export type Tier = 'none' | 'low' | 'medium' | 'high' | 'critical';
@@ -85,6 +87,7 @@ export function scoreSignals(s: Signals): ScoreResult {
   if (s.ocrHasLink) corrob.push({ label: 'Link inside image text', points: 12 });
   if (s.imageOnlyPair) corrob.push({ label: 'Two images, no text', points: 8 });
   if (s.burst) corrob.push({ label: 'Many images in a short time', points: 12 });
+  if (s.addedByEdit) corrob.push({ label: 'Images added by editing the message', points: 12 });
 
   const strongTotal = strong.reduce((n, m) => n + m.points, 0);
   const corrobTotal = Math.min(corrob.reduce((n, m) => n + m.points, 0), CORROBORATING_CAP);
