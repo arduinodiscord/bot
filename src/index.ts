@@ -1,6 +1,5 @@
 import { SapphireClient, Logger, LogLevel } from '@sapphire/framework';
 import {
-  ActivityType,
   GatewayIntentBits,
   Options,
   Partials,
@@ -10,7 +9,6 @@ import {
 import { BOT_TOKEN, DATABASE_URL } from './utils/env';
 import { setSettingsLogger } from './utils/settings/store';
 import { startSettingsSync } from './utils/settings/sync';
-import { version } from '../package.json';
 
 const logger = new Logger(LogLevel.Info);
 
@@ -60,9 +58,6 @@ const client = new SapphireClient({
         getComparisonTimestamp: (message: Message) => message.createdTimestamp,
       }),
     },
-  },
-  presence: {
-    activities: [{ name: `/tag • v${version}`, type: ActivityType.Watching }],
   },
 });
 
