@@ -19,6 +19,8 @@ This bot replaces YAGPDB's moderation and automod and the old Modmail bot on the
 - **High confidence:** the poster is timed out (1 hour) and the messages are deleted.
 - **Medium or low confidence:** alert only. Nothing happens until someone clicks a button.
 - Several accounts posting the same image share one alert that keeps updating.
+- Images are checked wherever they come from: uploads, image links, forwards, and images **added later by editing** a message.
+- Every new alert pings `@here` in the mod log. Updates to an open raid alert don't ping again.
 
 **Learning mode.** The bot starts out knowing no scam images, so for the first weeks it posts alerts for anything slightly suspicious, many of them harmless. Expect noise. Every Scam, Spam or Not spam click teaches it, and it goes quiet once enough scam images are confirmed.
 
