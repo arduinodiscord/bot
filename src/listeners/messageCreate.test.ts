@@ -10,6 +10,9 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { PermissionFlagsBits, type Message, type ButtonInteraction } from 'discord.js';
 import { MessageCreateListener } from './messageCreate';
+import { AutomodImageEditListener, imageChange } from './automodImageEdit';
+import { withAlertPing } from '../utils/automod/alertPing';
+import { embedImage, imageAttachments, imageCaption } from '../utils/automod/signature';
 import { SpamModerationHandler } from '../interaction-handlers/spamModeration';
 import { __resetTracker } from '../utils/automod/tracker';
 import { __resetFlood } from '../utils/automod/flood';
@@ -724,4 +727,109 @@ test('H3: a user who already left the server can still be banned from an alert',
   world.members.delete('h3a');
   const done = await clickConfirmed('ban', id);
   assert.match(done.edits.at(-1)!, /Banned 2\/2 accounts/);
+});
+
+// ------------------------------------------------------- images added later
+
+const editListener = Object.create(AutomodImageEditListener.prototype) as AutomodImageEditListener;
+
+/** Post `content` with no images, then edit `images` into the same message. */
+async function postThenEditIn(member: FakeMember, channelId: string, images: SimImage[], content = 'hi') {
+  const before = { ...makeMessage(member, { channelId, content }), partial: false };
+  await listener.run(before as unknown as Message);
+  const withImages = makeMessage(member, { channelId, content, images });
+  const after = { ...withImages, id: before.id, partial: false };
+  await editListener.run(before as unknown as Message, after as unknown as Message);
+  return after;
+}
+
+test('E1: text posted in 5 channels, then images edited in -> fan-out caught, flagged as added by an edit', async () => {
+  const raider = addMember('e1');
+  for (const channelId of ['c1', 'c2', 'c3', 'c4', 'c5']) await postThenEditIn(raider, channelId, [raidA, raidB]);
+  const alerts = imageAlerts();
+  assert.ok(alerts.length >= 1, 'the edited-in images raise an alert');
+  const text = alertText(alerts.at(-1)!);
+  assert.match(text, /images added by an edit/);
+  assert.match(text, /Images added by editing the message/);
+  assert.equal(tierOf(alerts.at(-1)!), 'HIGH');
+  assert.ok(timedOut('e1').length >= 1, 'the raider is timed out');
+});
+
+test('E2: an edit that adds no images (text only, or the same images) is not checked again', async () => {
+  const member = addMember('e2');
+  const msg = makeMessage(member, { channelId: 'c1', content: 'hi', images: [diagram] });
+  await listener.run(msg as unknown as Message);
+  const alertsBefore = world.alerts.length;
+  const logsBefore = world.logs.length;
+  const edited = { ...msg, content: 'hi there', partial: false };
+  await editListener.run({ ...msg, partial: false } as unknown as Message, edited as unknown as Message);
+  assert.equal(world.alerts.length, alertsBefore);
+  assert.ok(!world.logs.slice(logsBefore).some((l) => String(l.args[0]).includes('added images')));
+});
+
+test('E3: a message checked again after an edit is not counted twice toward a burst', async () => {
+  const member = addMember('e3');
+  // One message, edited three times to swap in new images: still one message.
+  let msg = makeMessage(member, { channelId: 'c1', content: 'look', images: [diagram] });
+  await listener.run(msg as unknown as Message);
+  for (const img of [screenshot, raidA, raidB]) {
+    const next = { ...makeMessage(member, { channelId: 'c1', content: 'look', images: [img] }), id: msg.id, partial: false };
+    await editListener.run({ ...msg, partial: false } as unknown as Message, next as unknown as Message);
+    msg = next;
+  }
+  assert.ok(!imageAlerts().some((a) => /image messages in/.test(alertText(a))), 'no burst from a single message');
+});
+
+test('imageChange: uploads added by an edit vs. a link Discord unfurled later', () => {
+  const none = new Set<string>();
+  assert.deepEqual(imageChange(none, new Set(['att-1']), false), { added: true, byEdit: true });
+  assert.deepEqual(imageChange(none, new Set(['embed:https://x/a.png']), false), { added: true, byEdit: false });
+  assert.deepEqual(imageChange(none, new Set(['embed:https://x/a.png']), true), { added: true, byEdit: true });
+  assert.deepEqual(imageChange(new Set(['att-1']), new Set(['att-1']), true), { added: false, byEdit: false });
+  assert.deepEqual(imageChange(new Set(['att-1', 'att-2']), new Set(['att-1']), false), { added: false, byEdit: false });
+});
+
+const fakeEmbed = (type: string, url: string, proxyURL: string | undefined) =>
+  ({ data: { type }, url, thumbnail: { url, proxyURL, width: 100, height: 80 }, image: null }) as never;
+
+test('embedImage: only unfurled image links, only through the media proxy', () => {
+  const proxy = 'https://images-ext-1.discordapp.net/external/abc/https/x.test/scam.png';
+  const ref = embedImage(fakeEmbed('image', 'https://x.test/scam.png', proxy));
+  assert.ok(ref);
+  assert.equal(ref.id, 'embed:https://x.test/scam.png');
+  assert.equal(ref.url, proxy, 'never the origin URL');
+  assert.equal(ref.name, 'scam.png');
+  assert.equal(embedImage(fakeEmbed('article', 'https://x.test/', proxy)), null);
+  assert.equal(embedImage(fakeEmbed('image', 'https://x.test/a.png', undefined)), null);
+});
+
+test('imageCaption: a bare image link reads as an image with no caption', () => {
+  const url = 'https://x.test/scam.png';
+  const message = {
+    content: ` ${url} `,
+    attachments: new Map(),
+    embeds: [fakeEmbed('image', url, 'https://images-ext-1.discordapp.net/external/x')],
+  } as unknown as Message;
+  assert.equal(imageAttachments(message).length, 1);
+  assert.equal(imageCaption(message), '');
+});
+
+test('alerts ping @here (and can be turned off)', async () => {
+  await post(addMember('p1'), { images: [raidA, raidB] });
+  await post(addMember('p2'), { images: [raidA, raidB] });
+  assert.equal(imageAlerts().at(-1)!.content, '@here');
+  assert.deepEqual(withAlertPing({ allowedMentions: { parse: [] } }), {
+    content: '@here',
+    allowedMentions: { parse: ['everyone'] },
+  });
+
+  setSettingsForTests({ 'automod.learning.mode': 'auto', 'logs.modAlertPing': false });
+  resetWorld();
+  __resetRaidAlerts();
+  __resetGlobalIndex();
+  __resetTracker();
+  await post(addMember('p3'), { images: [raidA, raidB] });
+  await post(addMember('p4'), { images: [raidA, raidB] });
+  assert.equal(imageAlerts().at(-1)!.content, undefined);
+  assert.deepEqual(withAlertPing({ allowedMentions: { parse: [] } }), { allowedMentions: { parse: [] } });
 });

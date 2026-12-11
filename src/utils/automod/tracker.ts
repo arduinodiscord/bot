@@ -66,7 +66,11 @@ export function recordImageMessage(
 ): Detection {
   const burstThreshold = options.burstThreshold ?? automodConfig.burstThreshold;
   const horizon = event.at - retentionMs();
-  const events = (userEvents.get(userId) ?? []).filter((e) => e.at >= horizon);
+  // A message checked again (an edit added images) replaces its earlier
+  // record instead of counting twice toward a burst.
+  const events = (userEvents.get(userId) ?? []).filter(
+    (e) => e.at >= horizon && e.messageId !== event.messageId
+  );
   events.push(event);
   userEvents.set(userId, events);
 

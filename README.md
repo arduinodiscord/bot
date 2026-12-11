@@ -160,6 +160,11 @@ that pattern without ever disabling image sharing server-wide.
 - **Cross-channel fan-out** — the same image across multiple channels → *high confidence* (this is what catches compromised veterans, where account age tells you nothing).
 - **Known-spam blocklist** — once a mod confirms an alert, that image is fingerprinted and future copies are caught instantly.
 
+Uploaded images, image links Discord shows as images, and forwarded images
+are all checked, and so are images **added later by editing a message** (a
+text post in several channels that gets images edited in is caught like the
+same images posted directly; adding them by an edit counts as a warning sign).
+
 Each image gets a cheap **metadata signature** (catches identical re-uploads)
 *and* a **perceptual hash** (dHash from a tiny thumbnail — catches re-encoded /
 resized copies via Hamming distance).
@@ -167,7 +172,8 @@ resized copies via Hamming distance).
 **Response (tiered):** high-confidence hits auto-delete + timeout and then
 alert; bursts only alert. Every alert lands in the mod-log channel with
 **Confirm / Timeout / Ban / Delete / Not spam** buttons — a human stays in the
-loop. Members with *Manage Messages* (or a configured immune role) are never
+loop, and each new alert pings `@here` (`logs.modAlertPing`, on by default;
+the bot needs *Mention @everyone, @here and All Roles* in that channel). Members with *Manage Messages* (or a configured immune role) are never
 inspected.
 
 > Together with the [text rules](#-automod-text-rules) below, this replaces YAGPDB's AutoMod.
@@ -266,6 +272,7 @@ staff channel; staff answer with `/reply` / `/areply` or the thread buttons,
 keep internal `/note`s, and `/close` (optionally on a delay). Closed tickets are
 logged with a `.txt` transcript. Includes blocks, saved snippets, a per-user
 ticket limit, relayed edits, and retention-based cleanup. **Needs Postgres.**
+While modmail is on, the bot's status reads "📬 DM me to message the mods".
 
 ---
 

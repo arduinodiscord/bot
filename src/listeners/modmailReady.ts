@@ -5,6 +5,7 @@ import { nonStaffViewers } from '../utils/modmail/permissions';
 import { postModmailLog } from '../utils/modmail/service';
 import { startModmailSweep } from '../utils/modmail/sweep';
 import { onSettingChange } from '../utils/settings/store';
+import { refreshBotPresence } from '../utils/presence';
 
 const P = PermissionFlagsBits;
 
@@ -20,6 +21,12 @@ export class ModmailReadyListener extends Listener {
 
   public async run(client: Client<true>) {
     const { logger } = this.container;
+    // The status tells members they can DM the bot, so it follows whether
+    // modmail is on.
+    refreshBotPresence(client);
+    onSettingChange('modmail', (change) => {
+      if (change.key === 'modmail.channelId') refreshBotPresence(client);
+    });
     if (!DATABASE_URL) {
       if (modmailConfig.channelId)
         logger.warn(

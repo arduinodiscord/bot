@@ -123,6 +123,9 @@ export async function runStartupCheck(client: Client<true>): Promise<number> {
     await checkChannel('logs.modChannelId', config.modLogChannelId, [
       ...SEND_PERMISSIONS,
       ['AttachFiles (alert evidence image)', P.AttachFiles],
+      ...(config.modAlertPing
+        ? [['MentionEveryone (@here on alerts, logs.modAlertPing)', P.MentionEveryone] as [string, bigint]]
+        : []),
     ]);
     const me = guild.members.me;
     const gaps = GUILD_PERMISSIONS.filter(([, flag]) => !me?.permissions.has(flag)).map(

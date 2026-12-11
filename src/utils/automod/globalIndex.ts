@@ -26,7 +26,8 @@ let recent: GlobalImageEvent[] = [];
 /** Record an event and return the cross-user cluster it belongs to. */
 export function recordAndCluster(event: GlobalImageEvent): ClusterResult {
   const horizon = event.at - automodConfig.clusterWindowMs;
-  recent = recent.filter((e) => e.at >= horizon);
+  // A message checked again (an edit added images) replaces its earlier record.
+  recent = recent.filter((e) => e.at >= horizon && e.messageId !== event.messageId);
 
   const matches = recent.filter((e) => sharesImage(e, event));
   recent.push(event);

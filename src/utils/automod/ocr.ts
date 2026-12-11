@@ -1,9 +1,9 @@
 import path from 'node:path';
 import Tesseract from 'tesseract.js';
-import type { Attachment, Message } from 'discord.js';
+import type { Message } from 'discord.js';
 import { container } from '@sapphire/framework';
 import { automodConfig } from '../config';
-import { imageAttachments, proxyPngUrl } from './signature';
+import { imageAttachments, proxyPngUrl, type ImageRef } from './signature';
 
 // The English model ships inside the image (@tesseract.js-data/eng), so OCR
 // never downloads from a CDN at runtime: a blocked or flaky CDN used to leave
@@ -96,7 +96,7 @@ function releaseOcrSlot(): void {
   waiting.shift()?.();
 }
 
-function readableUrl(a: Attachment): string {
+function readableUrl(a: ImageRef): string {
   return proxyPngUrl(a, automodConfig.ocrImageWidth);
 }
 
@@ -134,7 +134,7 @@ export async function ocrMessage(
  * help-post screenshot tip uses this). Not cached. '' when OCR is switched
  * off, the queue is full, or anything fails.
  */
-export async function ocrAttachmentText(a: Attachment): Promise<string> {
+export async function ocrAttachmentText(a: ImageRef): Promise<string> {
   if (!automodConfig.ocrEnabled) return '';
   return ocrAttachment(a, null);
 }
@@ -145,7 +145,7 @@ const inflight = new Map<string, Promise<string>>();
 /** A recognize() still running after this long means the worker is stuck. */
 const HUNG_JOB_MS = 30_000;
 
-async function ocrAttachment(a: Attachment, key: string | null): Promise<string> {
+async function ocrAttachment(a: ImageRef, key: string | null): Promise<string> {
   const cached = key ? cache.get(key) : undefined;
   if (cached !== undefined) return cached;
   const shared = key ? inflight.get(key) : undefined;
@@ -206,7 +206,7 @@ async function ocrAttachment(a: Attachment, key: string | null): Promise<string>
 /** Cap on fetched image bytes, to bound memory / decompression-bomb risk. */
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB
 
-async function runOcr(a: Attachment): Promise<string> {
+async function runOcr(a: ImageRef): Promise<string> {
   const res = await fetch(readableUrl(a), { signal: AbortSignal.timeout(automodConfig.ocrTimeoutMs) });
   if (!res.ok) throw new Error(`OCR fetch failed with status ${res.status}`);
   const len = Number(res.headers.get('content-length') ?? 0);

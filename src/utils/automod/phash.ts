@@ -1,9 +1,9 @@
 import { Jimp, intToRGBA } from 'jimp';
-import type { Attachment, Message } from 'discord.js';
+import type { Message } from 'discord.js';
 import { container } from '@sapphire/framework';
 import { automodConfig } from '../config';
 import { createHash } from 'node:crypto';
-import { imageAttachments, proxyPngUrl } from './signature';
+import { imageAttachments, proxyPngUrl, type ImageRef } from './signature';
 
 // pHash parameters: resize to DCT_INPUT_SIZE×DCT_INPUT_SIZE, then keep the
 // top-left DCT_COEFF_SIZE×DCT_COEFF_SIZE low-frequency block (64 bits).
@@ -207,7 +207,7 @@ export function hammingDistance(a: string, b: string): number {
  * then resizes it further to 32×32 with better antialiasing than starting from
  * a 32×32 proxy directly.
  */
-function thumbnailUrl(attachment: Attachment): string {
+function thumbnailUrl(attachment: ImageRef): string {
   // format=png: Jimp cannot decode WebP/AVIF/etc., so the proxy converts.
   return proxyPngUrl(attachment, 64);
 }
@@ -290,7 +290,7 @@ export async function imageFingerprints(message: Message): Promise<MessageFinger
  * image tips (blur check). Resolves null on any failure; never throws.
  */
 export async function withProxyPng<T>(
-  attachment: Attachment,
+  attachment: ImageRef,
   size: number,
   process: (bytes: Buffer) => Promise<T>
 ): Promise<T | null> {

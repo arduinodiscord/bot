@@ -1,4 +1,22 @@
-import type { Attachment, Message } from 'discord.js';
+import type { Embed, Message } from 'discord.js';
+
+/**
+ * The fields the image checks read from an image. An Attachment has them all;
+ * an image link Discord unfurled into an embed is adapted to the same shape
+ * (see embedImage), so a raider can't dodge the checks by linking the image
+ * instead of uploading it.
+ */
+export interface ImageRef {
+  /** Attachment id, or `embed:<url>` for a linked image. */
+  id: string;
+  url: string;
+  proxyURL: string;
+  contentType: string | null;
+  size: number;
+  width: number | null;
+  height: number | null;
+  name: string;
+}
 
 /**
  * A cheap, download-free fingerprint of an image attachment built from
@@ -11,7 +29,7 @@ import type { Attachment, Message } from 'discord.js';
  * catch those), but it never decodes untrusted media and costs nothing on the
  * hot path.
  */
-export function attachmentSignature(attachment: Attachment): string {
+export function attachmentSignature(attachment: ImageRef): string {
   const type = attachment.contentType ?? 'image/unknown';
   const dimensions =
     attachment.width && attachment.height
@@ -23,7 +41,7 @@ export function attachmentSignature(attachment: Attachment): string {
 const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|bmp|tiff?|heic|avif)$/i;
 
 /** Whether an attachment is an image we should inspect. */
-export function isImageAttachment(attachment: Attachment): boolean {
+export function isImageAttachment(attachment: ImageRef): boolean {
   if (attachment.contentType)
     return attachment.contentType.startsWith('image/');
   // Fall back to the file extension when Discord omits the content type.
@@ -31,16 +49,76 @@ export function isImageAttachment(attachment: Attachment): boolean {
 }
 
 /**
- * Every image the message carries: its own attachments plus those of any
- * forwarded messages (a forward has no attachments of its own, so without this
- * a raider could forward the scam instead of posting it). Capped per message.
+ * An image link Discord unfurled (embed type "image": the link points straight
+ * at an image file), as an ImageRef. Rich and article previews are not images
+ * the member posted and are left alone. Null when the embed is anything else.
  */
-export function imageAttachments(message: Message): Attachment[] {
-  const own = [...message.attachments.values()];
-  const forwarded = [...(message.messageSnapshots?.values() ?? [])].flatMap((snapshot) => [
-    ...(snapshot.attachments?.values() ?? []),
-  ]);
-  return [...own, ...forwarded].filter(isImageAttachment).slice(0, 10);
+export function embedImage(embed: Embed): ImageRef | null {
+  if (embed.data.type !== 'image') return null;
+  const media = embed.thumbnail ?? embed.image;
+  const url = embed.url ?? media?.url;
+  // Only ever fetched through Discord's media proxy: fetching the linked site
+  // itself would let a poster make the bot request any URL.
+  if (!media?.proxyURL || !url) return null;
+  let name = '';
+  try {
+    name = new URL(url).pathname.split('/').pop() ?? '';
+  } catch {
+    // Not a URL we can parse: the name is only used as a type hint.
+  }
+  return {
+    id: `embed:${url}`,
+    url: media.proxyURL,
+    proxyURL: media.proxyURL,
+    contentType: null,
+    size: 0,
+    width: media.width ?? null,
+    height: media.height ?? null,
+    name,
+  };
+}
+
+const embedImages = (embeds: readonly Embed[] | undefined): ImageRef[] =>
+  (embeds ?? []).flatMap((e) => embedImage(e) ?? []);
+
+/**
+ * Every image the message carries: its own attachments and unfurled image
+ * links, plus those of any forwarded messages (a forward has no attachments of
+ * its own, so without this a raider could forward the scam instead of posting
+ * it). Capped per message.
+ */
+export function imageAttachments(message: Message): ImageRef[] {
+  const snapshots = [...(message.messageSnapshots?.values() ?? [])];
+  const uploads = [
+    ...message.attachments.values(),
+    ...snapshots.flatMap((snapshot) => [...(snapshot.attachments?.values() ?? [])]),
+  ].filter(isImageAttachment);
+  const linked = [
+    ...embedImages(message.embeds),
+    ...snapshots.flatMap((snapshot) => embedImages(snapshot.embeds)),
+  ];
+  // Uploads first: they are what the raids post, and a cap must not drop them.
+  return [...uploads, ...linked].slice(0, 10);
+}
+
+/**
+ * Ids of the message's images (see ImageRef.id), to tell which images an
+ * edit added.
+ */
+export function imageIds(message: Message): Set<string> {
+  return new Set(imageAttachments(message).map((i) => i.id));
+}
+
+/**
+ * The message text a reader sees next to its images: messageText without the
+ * links Discord turned into images (a bare image link shows as just the
+ * image, so it must not make the post look like it has a caption or a link).
+ */
+export function imageCaption(message: Message): string {
+  let text = messageText(message);
+  for (const image of imageAttachments(message))
+    if (image.id.startsWith('embed:')) text = text.split(image.id.slice('embed:'.length)).join(' ');
+  return text.replace(/\s+/g, ' ').trim();
 }
 
 /** Visible text of the message, including forwarded text. */
@@ -56,7 +134,7 @@ export function messageText(message: Message): string {
  * (including WebP, AVIF, HEIC, SVG) goes through Discord's media proxy this
  * way, so our decoders only ever see PNG produced by Discord.
  */
-export function proxyPngUrl(attachment: Attachment, size: number): string {
+export function proxyPngUrl(attachment: ImageRef, size: number): string {
   const base = attachment.proxyURL || attachment.url;
   const sep = base.includes('?') ? '&' : '?';
   return `${base}${sep}width=${size}&height=${size}&format=png`;
