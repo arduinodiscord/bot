@@ -42,6 +42,10 @@ export const config = {
   get modLogChannelId() {
     return getSetting('logs.modChannelId');
   },
+  /** Ping @here with each new alert in the automod console. */
+  get modAlertPing() {
+    return getSetting('logs.modAlertPing');
+  },
   /**
    * Moderation-command action log. Falls back to the automod console; when
    * neither is set, actions are only recorded in the database (if any).

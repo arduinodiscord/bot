@@ -236,6 +236,10 @@ export const SETTINGS = {
     description: 'Mod log: automod and join-raid alerts with action buttons. Empty turns off all automod detection.',
     env: 'MOD_LOG_CHANNEL_ID',
   }),
+  'logs.modAlertPing': bool({
+    default: true,
+    description: 'Ping @here with every new automod and join-raid alert in logs.modChannelId (the bot needs Mention @everyone there).',
+  }),
   'logs.modActionChannelId': snowflake({
     description: 'Action log: a record of every warning, timeout, kick, ban and other moderation action. Empty uses logs.modChannelId.',
     env: 'MOD_ACTION_LOG_CHANNEL_ID',

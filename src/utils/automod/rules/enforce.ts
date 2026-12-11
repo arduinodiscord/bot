@@ -4,6 +4,7 @@ import type { Guild, GuildMember, Message } from 'discord.js';
 import { config, automodConfig, automodRulesConfig, type AutomodRuleId } from '../../config';
 import type { RuleAction } from '../../settings/registry';
 import { deleteIncidentMessages, isAutomodImmune, logModerationAction } from '../console';
+import { withAlertPing } from '../alertPing';
 import { buildRuleAlertPayload, createRuleIncident, type RuleOutcome } from './alerts';
 import { hitReason, type RuleHit } from './evaluate';
 import { addViolation, automodTimeoutActive, noteAutomodTimeout, persistViolation } from './violations';
@@ -123,7 +124,7 @@ async function postAlert(payload: ReturnType<typeof buildRuleAlertPayload>): Pro
     container.logger.warn(`Automod rules: logs.modChannelId ${config.modLogChannelId} is not sendable; alert dropped.`);
     return;
   }
-  await channel.send(payload).catch((error) => container.logger.error('Automod rules: posting alert failed:', error));
+  await channel.send(withAlertPing(payload)).catch((error) => container.logger.error('Automod rules: posting alert failed:', error));
 }
 
 export async function enforceHit(target: EnforceTarget, hit: RuleHit): Promise<RuleOutcome> {

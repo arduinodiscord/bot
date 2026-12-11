@@ -14,6 +14,7 @@ import {
   type RaidWave,
 } from '../utils/automod/joinRaid';
 import { logModerationAction } from '../utils/automod/console';
+import { withAlertPing } from '../utils/automod/alertPing';
 import { createInviteResolver } from '../utils/inviteCache';
 import { getPrisma } from '../utils/db';
 import universalEmbed from '../utils/embed';
@@ -188,7 +189,7 @@ async function sendRaidAlert(wave: RaidWave): Promise<void> {
     const channel = await container.client.channels.fetch(config.modLogChannelId).catch(() => null);
     if (!channel?.isSendable()) return;
     const message = await channel
-      .send(buildRaidAlertPayload(wave, joinRaidConfig, raidAlertState(), Date.now()))
+      .send(withAlertPing(buildRaidAlertPayload(wave, joinRaidConfig, raidAlertState(), Date.now())))
       .catch((error) => {
         container.logger.error('Join raid: sending the alert failed:', error);
         return null;
